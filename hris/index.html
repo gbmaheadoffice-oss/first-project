@@ -1579,7 +1579,9 @@ function tkRowell(e,ts,d,type,hr,setLen){
   const near=x=>[start+480,start+540].some(t=>m[n-1]>=t-10&&m[n-1]<=t+15);
   const noOut=!hr&&!noIn&&n>=4&&n%2===0&&m[n-1]-m[n-2]<45&&!near();
   const end=start+len,meal=len>=540?30:15,odd=n%2===1||noIn||noOut,out=odd?null:m[n-1];
-  const late=noIn?0:Math.max(0,inn-start),ut=out==null?0:Math.max(0,end-out);
+  // undertime: the hours worked before leaving early count only in whole 30-min blocks, like OT (user, 2026-12-02:
+  // Cabigan Oct 26, 6 PM night, out 8:04 PM = 2 hrs, not 2.07); the minutes left over are added to the undertime
+  const late=noIn?0:Math.max(0,inn-start),ut0=out==null?0:Math.max(0,end-out),ut=ut0?480-otBlock(480-ut0):0;
   const breaks=[];
   const spans=[];for(let k=1;k+1<n;k+=2)spans.push([m[k],m[k+1]]);
   if(lone!=null){spans.push([lone,null]);spans.sort((x,y)=>x[0]-y[0])}
