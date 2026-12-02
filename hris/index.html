@@ -1526,6 +1526,19 @@ const tkFt=m=>fmtTime(`${pad(Math.floor(m/60)%24)}:${pad(m%60)}`);
 // OT counts only in whole 30-minute blocks: 46 min = 30 min, 2 h 45 min = 2.5 hrs
 const otBlock=m=>Math.floor(Math.max(0,m)/30)*30;
 const tkNight=(a,b)=>b<=a?0:Math.max(0,Math.min(b,360)-a)+Math.max(0,Math.min(b,1800)-Math.max(a,1320));
+/* Rowell break slots per department (user, 2026-12-02): the window in which each break may be taken, on the day shift
+   (clock minutes). kind: am = 15 min, meal = 30 (6-2) / 60 (6-3), pm = 15 (the OT break after the schedule end).
+   The night shift uses the same slots 12 hours later. Sundays and 2-10 do not use slots. len = the department's
+   schedule (6-2 = 480, 6-3 = 540) unless HR picks 6-2 / 6-3 / 2-10 for the day. A break that starts outside every slot gets
+   the old rule (by order), using only the allowances the slotted breaks have not taken. */
+const RW_SLOTS={
+  'metal closure':{len:480,s:[['am',510,555],['meal',705,780],['pm',870,930]]},
+  'lithography':{len:480,s:[['am',460,520],['meal',690,780],['pm',870,930]]},
+  'ppc':{len:540,s:[['am',530,555],['meal',720,780],['pm',900,915]]},
+  'quality control':{len:540,s:[['am',520,555],['meal',690,810],['pm',880,930]]},
+  'janitorial':{len:540,s:[['am',530,555],['meal',720,780],['pm',900,915]]},
+  'storeroom':{len:540,s:[['am',530,555],['meal',720,780],['pm',900,915]]}};
+const rwSlots=e=>e&&RW_SLOTS[String(e.department||'').trim().toLowerCase().replace(/\s+/g,' ')]||null;
 function tkRowell(e,ts,d,type,hr,setLen){
   // setLen: 480 (6-2), 540 (6-3) or 'mid' (2-10, with type 'mid') picked by HR for this day in Time Keep; it wins over the guess from the breaks
   // hr: the day's logs were entered by HR (Time Keep → edit logs): the first is the time in and the last the time out,
@@ -1555,7 +1568,9 @@ function tkRowell(e,ts,d,type,hr,setLen){
   // 45 min or less = 6-2 (8 hours, breaks 15 / 30, OT from the 8th hour). Sundays and 2-10 are always 8 hours.
 
   let bsum=lone!=null&&lone<start+480?15:0;for(let k=1;k+1<n;k+=2)if(m[k]<start+480)bsum+=m[k+1]-m[k];
-  let len=setLen===480||setLen===540?setLen:sun||start===840?480:bsum>45?540:480;
+  // department slots apply on the day and night shifts, not on Sundays or the 2-10 shift
+  const dep=rwSlots(e),slotOn=!!dep&&!sun&&start!==840&&setLen!=='mid',shift=start>=1080?720:0;
+  let len=setLen===480||setLen===540?setLen:sun||start===840?480:slotOn?dep.len:bsum>45?540:480;
   // 201 says 6-3 but the time out is before the 6-3 end: that day was worked as 6-2, so no undertime for the last hour
   // OT still starts only at the 6-3 end (3 PM) for them
   const otFrom=start+len;if(!setLen&&len>480&&n>1&&n%2===0&&m[n-1]<start+len)len=480;
@@ -1571,8 +1586,13 @@ function tkRowell(e,ts,d,type,hr,setLen){
   // allowances in order (user, 2026-11-26): within 6-3 = 15 / 60, within 6-2 (and 2-10) = 15 / 30, any more = 0;
   // the 15-min 1st break is optional: a lone break within the schedule is the meal break (6-3: 1 hr, 6-2: 30 min)
   // the first break after the schedule end (OT) = 15, any more = 0
-  let pre=0,post=0;const nPre=spans.filter(x=>x[0]<end).length,AL=len>=540?(nPre===1?[60]:[15,60]):(nPre===1?[30]:[15,30]);
-  for(const[i,[a,b0]]of spans.entries()){const allow=a<end?(AL[pre++]||0):post++?0:15;
+  // with department slots: a break starting inside a slot gets that slot's allowance (each slot once); the rest go by order
+  // a break belongs to a slot when any part of it falls in the slot (Atenta Oct 27: 2:56–3:17 PM is the 3:00–3:15 break)
+  const mealA=len>=540?60:30,slotA={am:15,meal:mealA,pm:15},used={},inSlot=spans.map(([a,b0])=>{if(!slotOn)return null;const b=b0==null?a:b0;
+    const s=dep.s.find(([k,x,y])=>!used[k]&&a<=y+shift&&b>=x+shift);if(!s)return null;used[s[0]]=1;return s[0]});
+  let pre=0,post=used.pm?1:0;const free=spans.filter((x,i)=>x[0]<end&&!inSlot[i]),nPre=free.length;
+  const AL=used.am&&used.meal?[]:used.am?[mealA]:used.meal?[15]:nPre===1?[mealA]:[15,mealA];
+  for(const[i,[a,b0]]of spans.entries()){const allow=inSlot[i]?slotA[inSlot[i]]:a<end?(AL[pre++]||0):post++?0:15;
     if(b0==null){breaks.push({a,b:a+allow,dur:allow,allow,ob:0,ot:a>=end,lone:1});continue}
     const dur=b0-a;breaks.push({a,b:b0,dur,allow,ob:Math.max(0,dur-allow),ot:a>=end})}
   // with no time in or no time out the logs cannot be paired into breaks, so no overbreak is counted (HR fixes the day)
