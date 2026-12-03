@@ -1885,19 +1885,22 @@ function tkFix(k,d){
       box.addEventListener('click',ev=>{const b=ev.target.closest('[data-rm]');if(b){b.closest('.fx-row').remove();relabel()}});
       box.addEventListener('change',ev=>{if(ev.target.matches('input'))relabel()});
       f.querySelector('#fx-add').addEventListener('click',()=>{box.insertAdjacentHTML('beforeend',row(''));relabel();box.lastElementChild.querySelector('input').focus()});
-      const rs=f.querySelector('#fx-reset');if(rs)rs.addEventListener('click',()=>{box.innerHTML=devT.map(row).join('');relabel()});
+      const rs=f.querySelector('#fx-reset');if(rs)rs.addEventListener('click',()=>{box.innerHTML=devT.map(row).join('');f.dataset.reset='1';relabel()});
       relabel();
     },
     onSubmit:async(fd,f)=>{
       const ins=[...f.querySelectorAll('#fx-rows input')],blank=ins.find(i=>!i.value);
       if(blank){setErr(blank,'Enter a time or remove this log.');return false}
       const L=ins.map(i=>{let m=tkMins(i.value);if(m<from)m+=1440;return m}).sort((a,b)=>a-b),logs=L.map(m=>`${pad(Math.floor(m/60))}:${pad(m%60)}`);
-      const same=logs.length===devT.length&&logs.every((t,i)=>tkMins(t)===tkMins(devT[i]));
+      // Save with the device's own logs unchanged still counts: HR confirms them, so the first is the time in and the last
+      // the time out (Oct 27: 3:18 AM – 4:00 AM was read as a break and the day showed "no time out"). Only "Use the
+      // device logs" (with the list left as the device has it) goes back to the device logs and their guesses.
+      const same=logs.length===devT.length&&logs.every((t,i)=>tkMins(t)===tkMins(devT[i])),back=same&&f.dataset.reset==='1';
       const fixes={...rest};
-      if(!same)fixes[key]={logs,emp:e.biometricId,by:MEID,byName:ME.name||ME.email||'',at:new Date().toISOString()};
+      if(!back)fixes[key]={logs,emp:e.biometricId,by:MEID,byName:ME.name||ME.email||'',at:new Date().toISOString()};
       else if(!cur)return;
       await save('timekeep',{...doc,fixes});
-      toast(same?'Back to the device logs.':`Saved. ${fullName(e)}'s ${fmtS(d)} is recomputed.`);
+      toast(back?'Back to the device logs.':`Saved. ${fullName(e)}'s ${fmtS(d)} is recomputed.`);
     }});
 }
 function tkDel(id){
