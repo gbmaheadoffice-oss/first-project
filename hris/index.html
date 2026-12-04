@@ -2047,7 +2047,8 @@ function prCalc(doc,g,hol,phm){
       // late and overbreak already taken off the OT (c.lateOff) are not deducted again: late first, then overbreak
       const off=c.lateOff||0,lateD=Math.max(0,(c.late||0)-off),obD=Math.max(0,obReg-Math.max(0,off-(c.late||0)));
       [['late',lateD],['ut',c.ut],['ob',obD]].forEach(([k,v])=>{T[k].m+=v||0;T[k].a+=(v||0)/60*rate});
-      const ok=kind?'ot'+kind:rest?'otrest':'ot';const oh=r2(c.ot/60);E[ok].n+=oh;E[ok].a+=oh*otr; // OT hours as Time Keep shows them, 2 decimals (3.98, not 3.9833), like the paper payroll: Layosa Oct 26 – Nov 10 = 43.98 × 100.78125 = 4,432.36E.nd.n+=c.nd/60;E.nd.a+=c.nd/60*rate*0.1;E.ndot.n+=c.ndot/60;E.ndot.a+=c.ndot/60*otr*0.1;
+      // OT hours as Time Keep shows them, 2 decimals (3.98, not 3.9833), like the paper payroll: Layosa Oct 26 – Nov 10 = 43.98 × 100.78125 = 4,432.36
+      const ok=kind?'ot'+kind:rest?'otrest':'ot';const oh=r2(c.ot/60);E[ok].n+=oh;E[ok].a+=oh*otr;E.nd.n+=c.nd/60;E.nd.a+=c.nd/60*rate*0.1;E.ndot.n+=c.ndot/60;E.ndot.a+=c.ndot/60*otr*0.1;
       const b=B[key==='rest'?'rest':kind||'basic'];b.late.m+=lateD+obD;b.late.a+=(lateD+obD)/60*rate;b.ut.m+=c.ut||0;b.ut.a+=(c.ut||0)/60*rate;
       b.nd.n+=c.nd/60;b.nd.a+=c.nd/60*rate*0.1;b.ndot.n+=c.ndot/60;b.ndot.a+=c.ndot/60*otr*0.1;
       return}
