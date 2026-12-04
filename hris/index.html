@@ -1547,6 +1547,12 @@ function tkRowell(e,ts,d,type,hr,setLen){
   // the time in or time out tapped twice within 2 minutes counts once: the first tap is the time in, the last tap the
   // time out (Fortaliza AC 269 Nov 6: 6:25 PM + 6:26 PM = in at 6:25, late 25, not 26)
   if(m.length>=3&&m[1]-m[0]<=2)m=[m[0],...m.slice(2)];if(m.length>=3&&m[m.length-1]-m[m.length-2]<=2)m=[...m.slice(0,-2),m[m.length-1]];
+  // a break log tapped twice within 2 minutes (Layosa AC 248 Nov 9: 12:08 + 12:09 PM and 3:00 + 3:01 PM back from breaks)
+  // shifts the pairing (12:09 – 2:49 PM read as one 2 h 40 m break). The double taps count once (the first is kept) when
+  // the logs stay even and the breaks come out shorter; a real short break (12:28 – 12:30 AM) is left as it is.
+  if(!hr&&m.length>=4&&m.length%2===0){const k=m.filter((x,i)=>i===0||i===m.length-1||x-m[i-1]>2);
+    const brk=L=>{let t=0;for(let j=1;j+1<L.length;j+=2)t+=L[j+1]-L[j];return t};
+    if(k.length<m.length&&k.length%2===0&&brk(k)<brk(m))m=k}
   const inn=m[0],s201=e.shiftStart?tkMins(e.shiftStart):360;
   // the shift worked that day: the start nearest the time in — the 201 start (day shift), 2:00 PM, or 6:00 PM (night shift)
   // Sundays: everyone who works has a fixed 8-hour shift, 6-2 (6 AM – 2 PM) or 2-10 (2 PM – 10 PM)
