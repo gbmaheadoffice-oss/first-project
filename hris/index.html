@@ -1544,8 +1544,9 @@ function tkRowell(e,ts,d,type,hr,setLen){
   // hr: the day's logs were entered by HR (Time Keep → edit logs): the first is the time in and the last the time out,
   // so the guesses for a missing time in / time out below are not applied
   let m=ts.map(tkMins),lone=null;
-  // the time in or time out tapped twice within 2 minutes counts once
-  if(m.length>=3&&m[1]-m[0]<=2)m=m.slice(1);if(m.length>=3&&m[m.length-1]-m[m.length-2]<=2)m=m.slice(0,-1);
+  // the time in or time out tapped twice within 2 minutes counts once: the first tap is the time in, the last tap the
+  // time out (Fortaliza AC 269 Nov 6: 6:25 PM + 6:26 PM = in at 6:25, late 25, not 26)
+  if(m.length>=3&&m[1]-m[0]<=2)m=[m[0],...m.slice(2)];if(m.length>=3&&m[m.length-1]-m[m.length-2]<=2)m=[...m.slice(0,-2),m[m.length-1]];
   const inn=m[0],s201=e.shiftStart?tkMins(e.shiftStart):360;
   // the shift worked that day: the start nearest the time in — the 201 start (day shift), 2:00 PM, or 6:00 PM (night shift)
   // Sundays: everyone who works has a fixed 8-hour shift, 6-2 (6 AM – 2 PM) or 2-10 (2 PM – 10 PM)
