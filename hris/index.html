@@ -2076,11 +2076,14 @@ function prCalc(doc,g,hol,phm){
   phm=phm||{mode:'pct'};let phCalc,phNote,phWarn='',sssCalc,sssNote;
   // SSS on the month's actual gross (user's rule, 2026-11-26), same cut-off pairing as PhilHealth
   const sssM=x=>`₱${amt(prSSS(x).toFixed(2))} (MSC ₱${amt(prMSC(x).toFixed(0))})`;
-  if(phm.mode==='first'){sssCalc=prSSS(gross);sssNote=`SSS: 1st cut-off gross ₱${amt(gross.toFixed(2))} → ${sssM(gross)}`}
-  else if(phm.mode==='rest'&&phm.prev){const q=phm.prev[g.k],g1=q?q.gross:0,s1=q?q.G.sss:0;
-    sssCalc=r2(Math.max(0,prSSS(g1+gross)-s1));sssNote=`SSS: month's gross ₱${amt(r2(g1+gross).toFixed(2))} → ${sssM(g1+gross)}, less ₱${amt(s1.toFixed(2))} deducted in the 1st cut-off`}
-  else if(kind==='monthly'){sssCalc=prSSS(gross);sssNote=`SSS: gross ₱${amt(gross.toFixed(2))} → ${sssM(gross)}`}
-  else if(kind==='semi'){sssCalc=prSSS(gross);sssNote=`SSS: gross ₱${amt(gross.toFixed(2))} → ${sssM(gross)}`+(phm.mode==='rest'?' (the 1st cut-off upload was not found)':'')}
+  // the pay actually earned: gross less late / undertime / overbreak (user, 2026-12-08: Nuñez Oct 26 – Nov 10, gross
+  // ₱8,251.97 with ₱322.50 undertime = ₱7,929.47 → MSC ₱8,000, SSS ₱400, not ₱425 on the gross)
+  const sg=r2(gross-tard);
+  if(phm.mode==='first'){sssCalc=prSSS(sg);sssNote=`SSS: 1st cut-off gross less late/undertime ₱${amt(sg.toFixed(2))} → ${sssM(sg)}`}
+  else if(phm.mode==='rest'&&phm.prev){const q=phm.prev[g.k],g1=q?r2(q.gross-q.tard):0,s1=q?q.G.sss:0;
+    sssCalc=r2(Math.max(0,prSSS(g1+sg)-s1));sssNote=`SSS: month's gross less late/undertime ₱${amt(r2(g1+sg).toFixed(2))} → ${sssM(g1+sg)}, less ₱${amt(s1.toFixed(2))} deducted in the 1st cut-off`}
+  else if(kind==='monthly'){sssCalc=prSSS(sg);sssNote=`SSS: gross less late/undertime ₱${amt(sg.toFixed(2))} → ${sssM(sg)}`}
+  else if(kind==='semi'){sssCalc=prSSS(sg);sssNote=`SSS: gross less late/undertime ₱${amt(sg.toFixed(2))} → ${sssM(sg)}`+(phm.mode==='rest'?' (the 1st cut-off upload was not found)':'')}
   else{sssCalc=r2(prSSS(ms)*share);sssNote=`SSS: 12/52 of ${sssM(ms)} on the 201 monthly salary`}
   G.sss=paid&&!skip.includes('sss')?sssCalc:0;
   if(phm.mode==='first'){phCalc=PR_PH1;phNote=`PhilHealth: fixed ₱${PR_PH1} in the 1st cut-off`}
