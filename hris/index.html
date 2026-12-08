@@ -1605,6 +1605,10 @@ function tkRowell(e,ts,d,type,hr,setLen){
   if(slotOn&&!(len<540&&spans.length===1))spans.forEach(([a,b0],i)=>{if(inSlot[i])return;const b=b0==null?a:b0;let best=null,bd=Infinity;
     dep.s.forEach(([k,x,y])=>{if(used[k]||(a<end)!==(k!=='pm'))return;const dd=a>y+shift?a-y-shift:b<x+shift?x+shift-b:0;if(dd<bd){bd=dd;best=k}});
     if(best){used[best]=1;inSlot[i]=best}});
+  // an 8-hour day with no OT and only one break (user, 2026-12-08: "pag 8hrs lang buong duty, allowed 30 mins break, single
+  // break"): that break gets 30 min wherever it falls, even in the 15-min morning slot
+  const noOT=out==null||otBlock(out-Math.max(otFrom,inn))===0;
+  if(len<540&&noOT&&spans.length===1&&spans[0][0]<end)inSlot[0]=slotOn?'meal':null;
   let pre=0,post=used.pm?1:0;const free=spans.filter((x,i)=>x[0]<end&&!inSlot[i]),nPre=free.length;
   const AL=used.am&&used.meal?[]:used.am?[mealA]:used.meal?[15]:nPre===1?[mealA]:[15,mealA];
   for(const[i,[a,b0]]of spans.entries()){const allow=inSlot[i]?slotA[inSlot[i]]:a<end?(AL[pre++]||0):post++?0:15;
