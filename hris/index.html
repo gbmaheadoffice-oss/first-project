@@ -1628,7 +1628,9 @@ function tkRowell(e,ts,d,type,hr,setLen){
   // time after the schedule in whole 30-min blocks; then the day's late comes off the regular OT only (HR's formula:
   // 3 hrs OT, 7 min late = 2.88 hrs), never off the NDOT.
   const otRaw=out==null?0:Math.max(0,out-Math.max(otFrom,inn)),ot=otBlock(otRaw);
-  const rA=start,rB=out==null?rA:Math.min(out,end),oA=Math.max(otFrom,inn),oB=out==null?oA:out;
+  // on an undertime day ND stops where the paid hours stop (end − undertime): the minutes left over after the last whole
+  // 30-min block are undertime, not ND (user, 2026-12-08: Opelario AC 266 Oct 30, 6 PM – 10:22 PM = paid to 10 PM, no ND)
+  const rA=start,rB=out==null?rA:Math.min(out,end-ut),oA=Math.max(otFrom,inn),oB=out==null?oA:out;
   const nd=out==null?0:tkNight(rA,rB);
   // Late on a day with OT comes off that day's OT, not the regular 8 hours: 4 hrs OT with 7 min late = 3.88 hrs OT.
   // Only the part over the OT is deducted as late.
