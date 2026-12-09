@@ -1456,7 +1456,8 @@ function tkGapShifts(doc,each){
    the start of the next day's window. A night shift's window runs to 12:00 noon the next day when the person worked
    that night and the next day is not a night shift, so the 6 AM time out stays with the night it ends. */
 const TK_TYPES={day:{name:'Day',hrs:'starts 6 AM',start:360,from:240},mid:{name:'2-10',hrs:'2 PM – 10 PM',start:840,from:600},night:{name:'Night',hrs:'starts 6 PM',start:1080,from:840},
-  early:{name:'2 AM – 10 AM',hrs:'2 AM – 10 AM',start:120,from:60}}; // early: only when HR picks it for a day (user, 2026-12-09)
+  early:{name:'2 AM – 10 AM',hrs:'2 AM – 10 AM',start:120,from:60},
+  grave:{name:'10 PM – 6 AM',hrs:'10 PM – 6 AM',start:1320,from:1080}}; // early, grave: only when HR picks them for a day (user, 2026-12-09)
 const tkMon=d=>{const n=tkDayNo(d);return tkDayIso(n-(new Date(n*864e5).getUTCDay()+6)%7)};
 const tkSun=d=>new Date(tkDayNo(d)*864e5).getUTCDay()===0;
 const tkGuess=(t,sun)=>{const x=tkMins(t);return(sun?['day','mid']:['day','mid','night']).reduce((b,k)=>Math.abs(x-TK_TYPES[k].start)<Math.abs(x-TK_TYPES[b].start)?k:b)};
@@ -1482,7 +1483,7 @@ function tkType(doc,k,d){
 // HR's pick for the day: 2-10 makes it the 2-10 shift; 6-2 / 6-3 on a day guessed as 2-10 makes it the day shift
 // The shift dropdown (user, 2026-12-09): value, label, shift type, length (setLen). Older picks 480 / 540 (6-2 / 6-3 on the
 // guessed shift, day or night) are still read.
-const TK_SCH=[['d480','6AM-2PM','day',480],['n480','6PM-2AM','night',480],['d540','6AM-3PM','day',540],['n540','6PM-3AM','night',540],['early','2AM-10AM','early',480],['mid','2PM-10PM','mid','mid']];
+const TK_SCH=[['d480','6AM-2PM','day',480],['n480','6PM-2AM','night',480],['d540','6AM-3PM','day',540],['n540','6PM-3AM','night',540],['early','2AM-10AM','early',480],['mid','2PM-10PM','mid','mid'],['grave','10PM-6AM','grave',480]];
 const tkSchOf=v=>TK_SCH.find(x=>x[0]===v);
 const tkSchedType=(doc,k,d,t)=>{const v=(doc.sched||{})[k+'|'+d],s=tkSchOf(v);return s?s[2]:(v===480||v===540)&&(t==='mid'||t==='early')?'day':t};
 const tkSchedLen=v=>{const s=tkSchOf(v);return s?s[3]:v===480||v===540?v:null};
@@ -1494,9 +1495,9 @@ function tkShifts(doc){
   Object.values(by).forEach(g=>{const k=tkKey(g.emp),L=g.L.sort((a,b)=>a-b);
     const ty=[];for(let n=d0;n<=d1;n++)ty.push(tkSchedType(doc,k,tkDayIso(n),tkType(doc,k,tkDayIso(n))));
     // window start of each date; on the first date logs before 4:30 AM (or before 2 PM for a night) end an earlier shift
-    const st=ty.map((t,i)=>(d0+i)*1440+(i===0&&t!=='night'&&t!=='early'?Math.max(TK_CARRY,TK_TYPES[t].from):TK_TYPES[t].from));
+    const st=ty.map((t,i)=>(d0+i)*1440+(i===0&&t!=='night'&&t!=='grave'&&t!=='early'?Math.max(TK_CARRY,TK_TYPES[t].from):TK_TYPES[t].from));
     if(ty[0]!=='early'&&L.some(x=>x>=d0*1440&&x<d0*1440+TK_CARRY))st[0]=Math.max(st[0],d0*1440+720); // the tail of a night before the cut-off
-    for(let i=0;i+1<ty.length;i++)if(ty[i]==='night'&&ty[i+1]!=='night'&&ty[i+1]!=='early'&&L.some(x=>x>=st[i]&&x<(d0+i+1)*1440+TK_CARRY))st[i+1]=Math.max(st[i+1],(d0+i+1)*1440+720);
+    for(let i=0;i+1<ty.length;i++)if((ty[i]==='night'||ty[i]==='grave')&&ty[i+1]!=='night'&&ty[i+1]!=='grave'&&ty[i+1]!=='early'&&L.some(x=>x>=st[i]&&x<(d0+i+1)*1440+TK_CARRY))st[i+1]=Math.max(st[i+1],(d0+i+1)*1440+720);
     ty.forEach((t,i)=>{const a=st[i],b=i+1<st.length?st[i+1]:Infinity,base=(d0+i)*1440,ls=L.filter(x=>x>=a&&x<b);if(!ls.length)return;
       out.push({emp:g.emp,name:g.name,d:tkDayIso(d0+i),type:t,set:!tkSun(tkDayIso(d0+i))&&!!(doc.roster||{})[k+'|'+tkMon(tkDayIso(d0+i))],t:ls.map(x=>{const m=x-base;return`${pad(Math.floor(m/60))}:${pad(m%60)}`})})})});
   // logs edited by HR (doc.fixes {"<AC-No.>|<date>": {logs:[...],emp,byName,at}}): the whole list replaces that duty day's
@@ -1585,8 +1586,8 @@ function tkRowell(e,ts,d,type,hr,setLen){
 
   let bsum=lone!=null&&lone<start+480?15:0;for(let k=1;k+1<n;k+=2)if(m[k]<start+480)bsum+=m[k+1]-m[k];
   // department slots apply on the day and night shifts, not on Sundays or the 2-10 shift
-  const dep=rwSlots(e),slotOn=!!dep&&!sun&&start!==840&&start!==120&&setLen!=='mid',shift=start>=1080?720:0;
-  let len=setLen===480||setLen===540?setLen:sun||start===840||start===120?480:slotOn?dep.len:bsum>45?540:480;
+  const dep=rwSlots(e),slotOn=!!dep&&!sun&&start!==840&&start!==120&&start!==1320&&setLen!=='mid',shift=start>=1080?720:0;
+  let len=setLen===480||setLen===540?setLen:sun||start===840||start===120||start===1320?480:slotOn?dep.len:bsum>45?540:480;
   // 201 says 6-3 but the time out is before the 6-3 end: that day was worked as 6-2, so no undertime for the last hour
   // OT still starts only at the 6-3 end (3 PM) for them
   const otFrom=start+len;if(!setLen&&len>480&&n>1&&n%2===0&&m[n-1]<start+len)len=480;
@@ -1795,7 +1796,7 @@ function tkView(k){
 function tkRuleTable(r,wd){
   const brk=b=>b.lone?`<span title="Only one tap was logged for this break; it counts as the allowed ${b.allow} min">${tkFt(b.a)} <span class="att-muted">(one tap only, ${b.allow}m allowed)</span></span>`:`<span class="${b.ob?'att-bad':''}" title="Allowed ${b.allow} min">${tkFt(b.a)} – ${tkFt(b.b)} <b>${b.dur}m</b>${b.ob?` (+${b.ob} over)`:''}</span>`;
   return`<div class="tw" style="margin:0"><table class="tbl" style="min-width:1200px"><thead><tr><th>Date</th><th>Schedule</th><th>Time In</th><th>Breaks (out – in)</th><th>Time Out</th><th class="r">Late</th><th class="r">Undertime</th><th class="r">Overbreak</th><th class="r">Regular</th><th class="r">OT</th><th class="r">ND</th><th class="r">NDOT</th><th>Note</th></tr></thead><tbody>
-  ${r.days.map((x,i)=>{const c=r.calc[i];return`<tr><td class="num" style="white-space:nowrap"><b>${wd(x.d)}</b> ${fmtS(x.d)}</td><td class="num" style="white-space:nowrap">${c.sched}<div class="sub">${c.start===840?'2-10, breaks 15 / 30':c.start===120?'2 AM – 10 AM, breaks 15 / 30':c.len>=540?'6-3, breaks 15 / 1 hr':'6-2, breaks 15 / 30'}${c.setLen?' · set by HR':''}</div></td>
+  ${r.days.map((x,i)=>{const c=r.calc[i];return`<tr><td class="num" style="white-space:nowrap"><b>${wd(x.d)}</b> ${fmtS(x.d)}</td><td class="num" style="white-space:nowrap">${c.sched}<div class="sub">${c.start===840?'2-10, breaks 15 / 30':c.start===120?'2 AM – 10 AM, breaks 15 / 30':c.start===1320?'10 PM – 6 AM, breaks 15 / 30':c.len>=540?'6-3, breaks 15 / 1 hr':'6-2, breaks 15 / 30'}${c.setLen?' · set by HR':''}</div></td>
     <td class="num">${c.noIn?'<span class="att-muted">—</span>':tkT(x.t[0])}</td><td class="num" style="white-space:normal;min-width:200px">${c.breaks.length?c.breaks.map(brk).join('<br>'):'<span class="att-muted">No break logs</span>'}</td>
     <td class="num">${c.odd?'<span class="att-muted">—</span>':tkT(x.t[x.t.length-1])}</td>
     <td class="r num ${c.late?'att-warn':''}">${tkH(c.late)}</td><td class="r num ${c.ut?'att-warn':''}">${tkH(c.ut)}</td><td class="r num ${c.ob?'att-bad':''}">${tkH(c.ob)}</td>
@@ -1880,7 +1881,7 @@ async function tkDayXlsx(){
 const tkHrTxt=f=>Array.isArray(f.logs)?'Logs edited by HR':[f.in?'Time in':'',f.out?'time out':''].filter(Boolean).join(' and ').replace(/^t/,'T')+' entered by HR';
 // shift dropdown for one person's day (user, 2026-12-09): 6AM-2PM, 6PM-2AM, 6AM-3PM, 6PM-3AM, 2AM-10AM, 2PM-10PM.
 // It shows the shift in use; without HR's pick that comes from the logs ("auto"). "Auto" takes HR's pick away.
-const tkSchKey=c=>c.start===840?'mid':c.start===120?'early':(c.start>=1080?'n':'d')+(c.len>=540?540:480);
+const tkSchKey=c=>c.start===840?'mid':c.start===120?'early':c.start===1320?'grave':(c.start>=1080?'n':'d')+(c.len>=540?540:480);
 function tkSchedBtns(k,d,c){
   if(!c||!c.len)return'';const on=tkSchKey(c),id=`sch-${esc(k)}-${d}`;
   return`<span style="display:inline-flex;gap:6px;align-items:center"><label class="sr" for="${id}">Shift on ${fmtS(d)}</label><select id="${id}" data-sched="${esc(k)}|${d}" ${canEdit('payroll')?'':'disabled'} style="min-height:34px;${c.setLen?'font-weight:700':''}">${TK_SCH.map(([v,l])=>`<option value="${v}" ${v===on?'selected':''}>${l}</option>`).join('')}${c.setLen?'<option value="auto">Auto (from the logs)</option>':''}</select><span class="sub">${c.setLen?'set by HR':'auto'}</span></span>`;
@@ -2064,13 +2065,13 @@ const PR_TARD=[['late','Late'],['ut','Undertime'],['ob','Overbreak']];
 // before the schedule end (e.g. the last log at 11:31 PM, a break) is cut by the upload too and is treated the same way.
 // HR-edited logs for that day are used as they are.
 function prNightTail(doc,g,d,r){
-  if(d!==doc.to||!r.log||r.log.hr||r.log.type!=='night'||!r.rule||!r.c||!(r.c.odd||r.c.ut>0)||r.c.noIn)return null;
+  if(d!==doc.to||!r.log||r.log.hr||r.log.type!=='night'&&r.log.type!=='grave'||!r.rule||!r.c||!(r.c.odd||r.c.ut>0)||r.c.noIn)return null;
   const nx=addDays(d,1),src=tkSorted().find(x=>x.id!==doc.id&&x.from<=nx&&x.to>=nx);
   const tail=src?((src.rows||[]).find(x=>tkKey(x.emp)===g.k&&x.d===nx)||{t:[]}).t.filter(t=>tkMins(t)<720):[];
   const plus=tail.map(t=>{const m=tkMins(t)+1440;return`${pad(Math.floor(m/60))}:${pad(m%60)}`});
-  let c=plus.length?r.rule.day(g.e,r.log.t.concat(plus),d,'night',false,r.log.len):null,est=false;
-  if(!c||c.odd||!plus.length){const end=Math.max(TK_TYPES.night.start+720,tkMins(r.log.t[r.log.t.length-1])+1);
-    c=r.rule.day(g.e,r.log.t.concat([`${pad(Math.floor(end/60))}:${pad(end%60)}`]),d,'night',false,r.log.len);est=true}
+  let c=plus.length?r.rule.day(g.e,r.log.t.concat(plus),d,r.log.type,false,r.log.len):null,est=false;
+  if(!c||c.odd||!plus.length){const end=Math.max(1800,tkMins(r.log.t[r.log.t.length-1])+1);
+    c=r.rule.day(g.e,r.log.t.concat([`${pad(Math.floor(end/60))}:${pad(end%60)}`]),d,r.log.type,false,r.log.len);est=true}
   return c&&!c.odd?{c,est}:null;
 }
 // one employee's pay for the cut-off; g = {k, e, days:{date: Time Keep day row}}
