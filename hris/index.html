@@ -1706,7 +1706,7 @@ function tkDayView(doc){
     <button class="btn ghost sm" data-act="tk-day" data-k="${prev}" ${prev?'':'disabled'} aria-label="Previous day">‹ Prev</button>
     <label class="sr" for="f-tk-day">Date</label><input id="f-tk-day" type="date" data-filter="tk.day" value="${d}" min="${doc.from}" max="${doc.to}" style="flex:0 1 170px">
     <button class="btn ghost sm" data-act="tk-day" data-k="${next}" ${next?'':'disabled'} aria-label="Next day">Next ›</button>
-    <b style="font-size:17px;margin-left:6px">${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</b>${tkHolSel(doc,d)}</div></section>`;
+    <b style="font-size:17px;margin-left:6px">${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</b></div></section>`;
   h+=fbtnsHtml('tk.dtab','Show employees',TKD_TABS.map(k=>[k,all.filter(tkdTest[k]).length,k==='All'?'users':k==='Present'?'check':k==='Absent'||k==='Not in 201 files'?'alert':'clock',k==='Present'?'ok':k==='Absent'||k==='Overbreak'||k==='Not in 201 files'?'bad':k==='All'?'':'warn']),f.dtab||'All');
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px;flex-wrap:wrap">
     <label class="sr" for="f-tk-client">Client company</label><select id="f-tk-client" data-filter="tk.client" style="flex:1 1 220px;max-width:320px"><option value="">All client companies</option>${clients.map(c=>`<option value="${esc(c)}" ${c===f.client?'selected':''}>${esc(c)}</option>`).join('')}</select>
@@ -1721,7 +1721,7 @@ function tkDayView(doc){
     return`<tr ${r.log?`class="click" data-act="tk-view" data-id="${esc(r.k)}" tabindex="0"`:''}><td><div class="nm">${r.e?esc(fullName(r.e)):esc(r.name||'Unknown name')}</div><div class="sub">${r.e?esc(r.e.client||''):'Name from the biometrics file'}${r.log&&TK_TYPES[r.log.type]?` · <b>${TK_TYPES[r.log.type].name} shift</b>${r.log.set?' (roster)':''}`:''}</div></td><td class="num">${esc(r.emp)}</td>
       ${r.log?cell(x.inn||'<span class="att-muted">—</span>')+cell(x.out||'<span class="att-muted">—</span>')+cell(x.late||'',x.late?'att-warn':'')+cell(x.reg==null?'':`<b>${tkNum(x.reg)}</b>`)+cell(tkNum(x.ot))+cell(tkNum(x.nd))+cell(tkNum(x.ndot))
         :cell(`<b class="tk-${x.cls}">${x.inn}</b>`)+cell(`<b class="tk-${x.cls}">${x.out}</b>`)+cell('')+cell('')+cell('')+cell('')+cell('')}
-      <td><div class="dchips">${rem}</div>${x.odd?`<div class="sub">Logs: ${r.log.t.map(tkT).join(' · ')}</div>`:''}${fixb||c?`<div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${fixb}${r.e?tkSchedBtns(r.k,d,c):''}</div>`:''}</td></tr>`}).join('')}
+      <td><div class="dchips">${rem}</div>${x.odd?`<div class="sub">Logs: ${r.log.t.map(tkT).join(' · ')}</div>`:''}${fixb||c||r.e?`<div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${fixb}${r.e?tkSchedBtns(r.k,d,c)+tkHolSel(doc,r.k,d):''}</div>`:''}</td></tr>`}).join('')}
   </tbody></table></div>`;
   return h+'</section>';
 }
@@ -1800,7 +1800,7 @@ function tkRuleTable(r,wd){
     <td class="num">${c.odd?'<span class="att-muted">—</span>':tkT(x.t[x.t.length-1])}</td>
     <td class="r num ${c.late?'att-warn':''}">${tkH(c.late)}</td><td class="r num ${c.ut?'att-warn':''}">${tkH(c.ut)}</td><td class="r num ${c.ob?'att-bad':''}">${tkH(c.ob)}</td>
     <td class="r num"><b>${c.reg==null?'—':tkHd(c.reg)}</b></td><td class="r num">${tkHd(c.ot)}${c.lateOff?`<div class="sub" title="Late and overbreak are taken off the OT">${tkHd(c.otBlk)} less ${tkHd(c.lateOff)} late/OB</div>`:''}</td><td class="r num">${tkHd(c.nd)}</td><td class="r num">${tkHd(c.ndot)}</td>
-    <td>${c.odd?`<span class="chip warn">Missing log${c.noIn?' (no time in)':c.noOut?' (no time out)':''}</span><div class="sub">Logs: ${x.t.map(tkT).join(' · ')}</div>`:''}${x.hr?`<span class="chip info">${tkHrTxt(x.hr)}</span>`:''}${r.e?`<div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn ghost sm" data-act="tk-fix" data-id="${esc(r.k)}" data-k="${x.d}" data-write>Edit logs</button>${tkSchedBtns(r.k,x.d,c)}</div>`:''}</td></tr>`}).join('')}
+    <td>${c.odd?`<span class="chip warn">Missing log${c.noIn?' (no time in)':c.noOut?' (no time out)':''}</span><div class="sub">Logs: ${x.t.map(tkT).join(' · ')}</div>`:''}${x.hr?`<span class="chip info">${tkHrTxt(x.hr)}</span>`:''}${r.e?`<div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn ghost sm" data-act="tk-fix" data-id="${esc(r.k)}" data-k="${x.d}" data-write>Edit logs</button>${tkSchedBtns(r.k,x.d,c)}${tkHolSel(tkCur()||{},r.k,x.d)}</div>`:''}</td></tr>`}).join('')}
   </tbody>${r.s?`<tfoot><tr class="tk-total"><td colspan="5"><b>TOTAL</b></td><td class="r num"><b>${tkH(r.s.late)}</b></td><td class="r num"><b>${tkH(r.s.ut)}</b></td><td class="r num"><b>${tkH(r.s.ob)}</b></td><td class="r num"><b>${tkHd(r.s.reg)}</b></td><td class="r num"><b>${tkHd(r.s.ot)}</b></td><td class="r num"><b>${tkHd(r.s.nd)}</b></td><td class="r num"><b>${tkHd(r.s.ndot)}</b></td><td></td></tr></tfoot>`:''}</table></div>`;
 }
 function tkUpload(){
@@ -1894,22 +1894,26 @@ async function tkSched(k,d,v){
   if(MD.open&&MD.dataset.tkview===k){const b=MD.querySelector('.mbody'),y=b?b.scrollTop:0;tkView(k);const b2=MD.querySelector('.mbody');if(b2)b2.scrollTop=y}
   const e=tkIndex(S.employees)[k],s=tkSchOf(v);toast(`${e?fullName(e)+"'s ":''}${fmtS(d)}: ${s?s[1]+' (set by HR)':'shift from the logs again'}.`);
 }
-// holiday of a date in a Time Keep upload (user, 2026-12-09: holidays are sometimes swapped): doc.hol {"<date>": "reg"|"sh"|"rh"}.
-// Without a pick the date follows the holiday list (proclamations + holiday memos); any other date is a regular day.
+// holiday of one employee's date in a Time Keep upload (user, 2026-12-09: holidays are sometimes swapped; per employee):
+// doc.hol {"<AC-No.>|<date>": "reg"|"sh"|"rh"}. Without a pick the date follows the holiday list (proclamations +
+// holiday memos); any other date is a regular day. A key with only a date applies to everyone.
 const TK_HOL=[['reg','REGULAR DAY'],['sh','SPECIAL HOLIDAY'],['rh','LEGAL HOLIDAY']];
-function prDocHol(doc){
-  const m={...prHolidays()};Object.entries((doc&&doc.hol)||{}).forEach(([d,v])=>{if(v==='reg')delete m[d];else if(v==='sh'||v==='rh')m[d]={kind:v,name:m[d]&&m[d].kind===v?m[d].name:(m[d]?m[d].name+' · ':'')+'set in Time Keep'}});
+function prDocHol(doc,k){
+  const m={...prHolidays()},set=(d,v)=>{if(v==='reg')delete m[d];else if(v==='sh'||v==='rh')m[d]={kind:v,name:m[d]&&m[d].kind===v?m[d].name:(m[d]?m[d].name+' · ':'')+'set in Time Keep'}};
+  const H=(doc&&doc.hol)||{};Object.entries(H).forEach(([x,v])=>{if(!x.includes('|'))set(x,v)});
+  if(k!=null)Object.entries(H).forEach(([x,v])=>{const i=x.lastIndexOf('|');if(i>0&&x.slice(0,i)===k)set(x.slice(i+1),v)});
   return m;
 }
-function tkHolSel(doc,d){
-  const a=prHolidays()[d],v=(doc.hol||{})[d]||(a?a.kind:'reg'),set=!!(doc.hol||{})[d];
-  return`<label for="tk-hol" style="display:inline-flex;gap:6px;align-items:center;margin-left:auto"><span class="sub">Day type</span><select id="tk-hol" data-hol="${d}" ${canEdit('payroll')?'':'disabled'} style="min-height:36px;${v!=='reg'?'font-weight:700':''}">${TK_HOL.map(([k,l])=>`<option value="${k}" ${k===v?'selected':''}>${l}</option>`).join('')}</select><span class="sub">${set?'set by HR':a?esc(a.name||'holiday list'):''}</span></label>`;
+function tkHolSel(doc,k,d){
+  const a=prHolidays()[d],H=doc.hol||{},p=H[k+'|'+d]||H[d],v=p||(a?a.kind:'reg'),id=`hol-${esc(k)}-${d}`;
+  return`<span style="display:inline-flex;gap:6px;align-items:center"><label class="sr" for="${id}">Day type on ${fmtS(d)}</label><select id="${id}" data-hol="${esc(k)}|${d}" ${canEdit('payroll')?'':'disabled'} style="min-height:34px;${v!=='reg'?'font-weight:700':''}">${TK_HOL.map(([x,l])=>`<option value="${x}" ${x===v?'selected':''}>${l}</option>`).join('')}</select>${p?'<span class="sub">set by HR</span>':''}</span>`;
 }
-async function tkHolSet(d,v){
-  const doc=tkCur();if(!doc)return;const hol={...(doc.hol||{})},a=prHolidays()[d];
-  if(v===(a?a.kind:'reg'))delete hol[d];else hol[d]=v;
+async function tkHolSet(k,d,v){
+  const doc=tkCur();if(!doc)return;const hol={...(doc.hol||{})},a=prHolidays()[d],key=k+'|'+d;
+  if(v===(a?a.kind:'reg'))delete hol[key];else hol[key]=v;
   await save('timekeep',{...doc,hol});S.timekeep=S.timekeep.map(x=>x.id===doc.id?{...doc,hol}:x);renderView();
-  toast(`${fmtS(d)}: ${TK_HOL.find(x=>x[0]===v)[1]}. Payroll for this cut-off uses it.`);
+  if(MD.open&&MD.dataset.tkview===k){const b=MD.querySelector('.mbody'),y=b?b.scrollTop:0;tkView(k);const b2=MD.querySelector('.mbody');if(b2)b2.scrollTop=y}
+  const e=tkIndex(S.employees)[k];toast(`${e?fullName(e)+"'s ":''}${fmtS(d)}: ${TK_HOL.find(x=>x[0]===v)[1]}. Payroll uses it.`);
 }
 function tkFix(k,d){
   const doc=tkCur();if(!doc)return;const e=tkIndex(S.employees)[k];if(!e)return;
@@ -2132,10 +2136,10 @@ function prCalc(doc,g,hol,phm){
 }
 // one line per Rowell employee in the upload (limited to the sites the account may see)
 function prRows(doc){
-  if(!doc)return[];const hol=prDocHol(doc),by={},order=[],phCache={};
+  if(!doc)return[];const by={},order=[],phCache={};
   for(let d=doc.from;d<=doc.to;d=addDays(d,1))tkDayRows(doc,d).forEach(r=>{if(!r.e||!PR_SITE(r.e.client))return;
     let g=by[r.k];if(!g){g=by[r.k]={k:r.k,e:r.e,days:{}};order.push(g)}g.days[d]=r});
-  return order.map(g=>prCalc(doc,g,hol,prPhMode(g.e,doc,phCache)));
+  return order.map(g=>prCalc(doc,g,prDocHol(doc,g.k),prPhMode(g.e,doc,phCache)));
 }
 function prFiltered(doc){const f=UI.pr,q=f.q.trim().toLowerCase();
   return prRows(doc).filter(p=>(!f.client||p.e.client===f.client)&&(!q||[fullName(p.e),p.e.empNo,p.e.biometricId,p.e.client,p.e.position].join(' ').toLowerCase().includes(q)))}
@@ -2167,7 +2171,7 @@ VIEWS.payrun=function(){
     <label for="f-pr-id" style="font-weight:700">Cut-off</label>
     <select id="f-pr-id" data-filter="tk.id" style="flex:1 1 320px;max-width:560px">${L.map(x=>`<option value="${x.id}" ${x.id===doc.id?'selected':''}>${esc(fmtS(x.from))} – ${esc(fmt(x.to))} · ${esc(x.fileName||'file')}${x.note?' · '+esc(x.note):''}</option>`).join('')}</select></div>
     <div class="dchips" style="margin-top:10px"><span class="chip">${fmt(doc.from)} – ${fmt(doc.to)}</span>${pay?`<span class="chip info">Payday ${fmt(pay)}</span>`:''}<span class="chip">Cut-off: ${esc(specLabel(sp))}</span>
-    ${inCut.length?inCut.map(d=>`<span class="chip warn">${ic('cal')}${fmtS(d)} ${hol[d].kind==='rh'?'Regular holiday':'Special holiday'}${hol[d].name?' · '+esc(hol[d].name):''}</span>`).join(''):'<span class="chip">No holiday in this cut-off</span>'}</div>
+    ${inCut.length?inCut.map(d=>`<span class="chip warn">${ic('cal')}${fmtS(d)} ${hol[d].kind==='rh'?'Regular holiday':'Special holiday'}${hol[d].name?' · '+esc(hol[d].name):''}</span>`).join(''):'<span class="chip">No holiday in this cut-off</span>'}${(n=>n?`<span class="chip info">${n} employee day${n===1?'':'s'} set in Time Keep</span>`:'')(Object.keys(doc.hol||{}).filter(x=>{const d=x.slice(x.lastIndexOf('|')+1);return d>=doc.from&&d<=doc.to}).length)}</div>
     <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">How the pay is computed</summary><ul class="help" style="margin:8px 0 0;padding-left:18px">
       <li>Hourly rate = daily salary ÷ 8. Basic pay = 8 hours for each day worked; <b>late, undertime and overbreak</b> are deducted at that day's rate.</li>
       <li>Rest day / Sunday work 130%. Special non-working holiday 130% (150% on a rest day). Regular holiday 200% (260% on a rest day).</li>
@@ -5131,7 +5135,7 @@ document.addEventListener('keydown',ev=>{
 });
 let ft=null;
 document.addEventListener('change',ev=>{const ds=ev.target.dataset||{};if(!ds.sched&&!ds.hol)return;if(!canEdit('payroll')){toast('Your account can only view this part of the HRIS.',{kind:'bad'});renderView();return}
-  const p=ds.sched?tkSched(ds.sched.slice(0,ds.sched.lastIndexOf('|')),ds.sched.slice(ds.sched.lastIndexOf('|')+1),ev.target.value):tkHolSet(ds.hol,ev.target.value);p.catch(()=>renderView())});
+  const x=ds.sched||ds.hol,i=x.lastIndexOf('|'),p=(ds.sched?tkSched:tkHolSet)(x.slice(0,i),x.slice(i+1),ev.target.value);p.catch(()=>renderView())});
 document.addEventListener('change',ev=>{const k=ev.target.dataset&&ev.target.dataset.roster;if(!k)return;if(!canEdit('payroll')){toast('Your account can only view this part of the HRIS.',{kind:'bad'});renderView();return}tkRosterSet(k,ev.target.value).catch(()=>renderView())});
 document.addEventListener('input',ev=>{if(ev.target.dataset&&ev.target.dataset.pol)return polInput(ev.target);const k=ev.target.dataset&&ev.target.dataset.filter;if(!k)return;const[a,b]=k.split('.');UI[a][b]=ev.target.value;clearTimeout(ft);ft=setTimeout(renderView,ev.target.tagName==='INPUT'?140:0)});
 
