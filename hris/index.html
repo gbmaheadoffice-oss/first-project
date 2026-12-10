@@ -1808,6 +1808,24 @@ function tkRuleTable(r,wd){
     <td>${c.odd?`<span class="chip warn">Missing log${c.noIn?' (no time in)':c.noOut?' (no time out)':''}</span><div class="sub">Logs: ${x.t.map(tkT).join(' · ')}</div>`:''}${x.hr?`<span class="chip info">${tkHrTxt(x.hr)}</span>`:''}${r.e?`<div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn ghost sm" data-act="tk-fix" data-id="${esc(r.k)}" data-k="${x.d}" data-write>Edit logs</button>${tkSchedBtns(r.k,x.d,c)}${tkHolSel(tkCur()||{},r.k,x.d,true)}</div>`:''}</td></tr>`}).join('')}
   </tbody>${r.s?`<tfoot><tr class="tk-total"><td colspan="5"><b>TOTAL</b></td><td class="r num"><b>${tkH(r.s.late)}</b></td><td class="r num"><b>${tkH(r.s.ut)}</b></td><td class="r num"><b>${tkH(r.s.ob)}</b></td><td class="r num"><b>${tkHd(r.s.reg)}</b></td><td class="r num"><b>${tkHd(r.s.ot)}</b></td><td class="r num"><b>${tkHd(r.s.nd)}</b></td><td class="r num"><b>${tkHd(r.s.ndot)}</b></td><td></td></tr></tfoot>`:''}</table></div>`;
 }
+// Daily uploads (user, 2026-12-10: the supervisor time-keeps every day): a file's dates are split by payroll cut-off
+// (prSpec of the employees' site, Rowell 26–10 / 11–25) and each part is added to the upload already in Time Keep for
+// that cut-off; with none yet, the part becomes a new upload. Logs of the same AC-No. and date are combined (a log
+// already there is not doubled), so the same day can be uploaded again. HR's edits, shifts and day types stay.
+function tkPlan(rows){
+  const idx=tkIndex(ALL_EMPLOYEES||S.employees),cnt={};rows.forEach(r=>{const e=idx[tkKey(r.emp)];if(e&&e.client)cnt[e.client]=(cnt[e.client]||0)+1});
+  const client=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||'',sp=prSpec(client),ds=rows.map(r=>r.d).sort();
+  return specPeriods(sp,ds[0],ds[ds.length-1]).map(p=>{const part=rows.filter(r=>r.d>=p[0]&&r.d<=p[1]);if(!part.length)return null;
+    const pd=part.map(r=>r.d).sort(),doc=tkSorted().find(x=>x.to&&x.from>=p[0]&&x.to<=p[1])||null;return{p,rows:part,from:pd[0],to:pd[pd.length-1],doc}}).filter(Boolean);
+}
+function tkMerge(doc,rows,fname){
+  const m={};(doc.rows||[]).forEach(r=>{m[tkKey(r.emp)+'|'+r.d]={...r,t:r.t.slice()}});
+  rows.forEach(r=>{const k=tkKey(r.emp)+'|'+r.d,x=m[k];if(!x){m[k]={...r,t:r.t.slice()};return}
+    x.t=[...new Set(x.t.concat(r.t))].sort((a,b)=>tkMins(a)-tkMins(b));if(!x.name&&r.name)x.name=r.name});
+  const all=Object.values(m),ds=all.map(r=>r.d).sort();
+  const files=(doc.files||[{name:doc.fileName,from:doc.from,to:doc.to,at:doc.createdAt,byName:doc.byName}]).concat([{name:fname,from:rows.map(r=>r.d).sort()[0],to:rows.map(r=>r.d).sort().pop(),at:new Date().toISOString(),byName:ME.name||ME.email||''}]);
+  return{...doc,rows:all,from:ds[0],to:ds[ds.length-1],files};
+}
 function tkUpload(){
   let parsed=null,fname='';
   openModal({title:'Upload biometrics file',wide:1,
@@ -1823,11 +1841,17 @@ function tkUpload(){
         if(parsed.err){box.innerHTML=`<div class="formerr">${esc(parsed.err)}</div>`;parsed=null;return}
         const idx=tkIndex(ALL_EMPLOYEES||S.employees),ids=[...new Set(parsed.rows.map(r=>tkKey(r.emp)))],un=ids.filter(k=>!idx[k]),ds=parsed.rows.map(r=>r.d).sort();
         const nLogs=parsed.rows.reduce((t,r)=>t+r.t.length,0);
-        box.innerHTML=`<div class="silline ${un.length?'warn':''}">${ic(un.length?'alert':'check')}<span><b>${nLogs}</b> time log${nLogs===1?'':'s'} of <b>${ids.length}</b> AC-No., ${fmt(ds[0])} – ${fmt(ds[ds.length-1])}. <b>${ids.length-un.length}</b> matched to a 201 file.${un.length?` Not in 201 files: ${un.slice(0,10).map(k=>esc(parsed.rows.find(r=>tkKey(r.emp)===k).emp)).join(', ')}${un.length>10?` and ${un.length-10} more`:''}. They are kept and shown as “Not in 201 files”.`:''}${parsed.bad?` ${parsed.bad} line${parsed.bad===1?' has':'s have'} no readable date or time and will be skipped.`:''}</span></div>`});
+        box.innerHTML=`<div class="silline ${un.length?'warn':''}">${ic(un.length?'alert':'check')}<span><b>${nLogs}</b> time log${nLogs===1?'':'s'} of <b>${ids.length}</b> AC-No., ${fmt(ds[0])} – ${fmt(ds[ds.length-1])}. <b>${ids.length-un.length}</b> matched to a 201 file.${un.length?` Not in 201 files: ${un.slice(0,10).map(k=>esc(parsed.rows.find(r=>tkKey(r.emp)===k).emp)).join(', ')}${un.length>10?` and ${un.length-10} more`:''}. They are kept and shown as “Not in 201 files”.`:''}${parsed.bad?` ${parsed.bad} line${parsed.bad===1?' has':'s have'} no readable date or time and will be skipped.`:''}</span></div>`+(pl=>pl.some(x=>x.doc)?`<div class="silline info" style="margin-top:8px">${ic('info')}<span class="grow">${pl.map(x=>x.doc?`<b>${fmtS(x.from)}${x.to!==x.from?' – '+fmtS(x.to):''}</b> is added to the <b>${fmtS(x.p[0])} – ${fmt(x.p[1])}</b> cut-off upload already here (now ${fmtS(x.doc.from)} – ${fmt(x.doc.to)}).`:`<b>${fmtS(x.from)}${x.to!==x.from?' – '+fmtS(x.to):''}</b> starts a new upload for the <b>${fmtS(x.p[0])} – ${fmt(x.p[1])}</b> cut-off.`).join('<br>')}<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" name="merge" checked> Add to the cut-off's upload (daily time keep). Untick to keep this file as its own upload.</label></span></div>`:'')(tkPlan(parsed.rows))});
     },
     onSubmit:async(fd,f)=>{
       if(!parsed){setErr(f.querySelector('#tk-file'),'Choose a biometrics file that can be read.');return false}
-      const ds=parsed.rows.map(r=>r.d).sort();
+      const ds=parsed.rows.map(r=>r.d).sort(),plan=tkPlan(parsed.rows);
+      if(fd.get('merge')&&plan.some(x=>x.doc)){let last=null;
+        for(const x of plan){const doc=x.doc?tkMerge(x.doc,x.rows,fname):{id:'tk_'+uid(),fileName:fname,note:String(fd.get('note')||'').trim(),from:x.from,to:x.to,by:MEID,byName:ME.name||ME.email||'',bad:parsed.bad||0,rows:x.rows};
+          if(JSON.stringify(doc).length>8e6){setErr(f.querySelector('#tk-file'),'The cut-off upload would be too large. Untick “Add to the cut-off’s upload” and upload this file on its own.');return false}
+          await save('timekeep',doc);last=doc}
+        UI.tk.id=last.id;UI.tk.tab='All';UI.tk.day=ds[ds.length-1];
+        toast(`Added ${fname} (${fmtS(ds[0])}${ds.length>1&&ds[0]!==ds[ds.length-1]?' – '+fmt(ds[ds.length-1]):''}) to the cut-off upload.`);return}
       const doc={id:'tk_'+uid(),fileName:fname,note:String(fd.get('note')||'').trim(),from:ds[0],to:ds[ds.length-1],by:MEID,byName:ME.name||ME.email||'',bad:parsed.bad||0,rows:parsed.rows};
       if(JSON.stringify(doc).length>8e6){setErr(f.querySelector('#tk-file'),'This file is too large for one upload. Extract one cut-off at a time and upload it.');return false}
       await save('timekeep',doc);UI.tk.id=doc.id;UI.tk.tab='All';
