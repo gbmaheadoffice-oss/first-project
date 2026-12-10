@@ -1685,18 +1685,18 @@ function tkDayRows(doc,d){
   const raw={};(doc.rows||[]).forEach(r=>{if(r.d===d)raw[tkKey(r.emp)]=r.t});
   const out=[],seen=new Set();
   S.employees.filter(e=>e.biometricId&&sites.has(e.client)&&(isActive(e)||logs[tkKey(e.biometricId)])&&!(e.hireDate&&e.hireDate>d)).forEach(e=>{const k=tkKey(e.biometricId);if(seen.has(k))return;seen.add(k);
-    const lg=logs[k],rule=tkRule(e);out.push({k,emp:e.biometricId,e,rule,log:lg||null,carry:!lg&&raw[k]?raw[k]:null,c:lg&&rule?rule.day(e,lg.t,d,lg.type,!!lg.hr,lg.len):null,rest:!lg&&isRest(e,d),leave:!lg&&!isRest(e,d)&&leaveOn(e.id,d)})});
+    const lg=logs[k],rule=tkRule(e);out.push({k,emp:e.biometricId,e,rule,log:lg||null,carry:!lg&&raw[k]?raw[k]:null,c:lg&&rule?rule.day(e,lg.t,d,lg.type,!!lg.hr,lg.len):null,rest:!lg&&tkRestOn(doc,k,e,d),nw:!lg&&tkHolPick(doc,k,d)==='nw',leave:!lg&&!tkRestOn(doc,k,e,d)&&tkHolPick(doc,k,d)!=='nw'&&leaveOn(e.id,d)})});
   Object.keys(logs).forEach(k=>{if(seen.has(k)||all[k])return;const lg=logs[k];out.push({k,emp:lg.emp,name:lg.name,e:null,rule:null,log:lg,c:null})});
   return out.sort((a,b)=>a.e&&b.e?sortName(a.e,b.e):a.e?-1:b.e?1:a.emp.localeCompare(b.emp,undefined,{numeric:true}));
 }
 const TKD_TABS=['All','Present','Late','Absent','Missing log','Overbreak','Not in 201 files'];
-const tkdTest={'All':()=>true,'Present':r=>!!r.log,'Late':r=>!!(r.c&&r.c.late),'Absent':r=>!r.log&&!r.leave&&!r.rest,'Missing log':r=>!!(r.log&&(r.c?r.c.odd:r.log.t.length%2)),'Overbreak':r=>!!(r.c&&r.c.ob),'Not in 201 files':r=>!r.e};
+const tkdTest={'All':()=>true,'Present':r=>!!r.log,'Late':r=>!!(r.c&&r.c.late),'Absent':r=>!r.log&&!r.leave&&!r.rest&&!r.nw,'Missing log':r=>!!(r.log&&(r.c?r.c.odd:r.log.t.length%2)),'Overbreak':r=>!!(r.c&&r.c.ob),'Not in 201 files':r=>!r.e};
 function tkDayFiltered(doc,d){const f=UI.tk,q=f.q.trim().toLowerCase();
   return tkDayRows(doc,d).filter(r=>(!f.client||(r.e&&r.e.client===f.client))&&(!q||[r.emp,r.name,r.e&&fullName(r.e),r.e&&r.e.empNo,r.e&&r.e.client].join(' ').toLowerCase().includes(q)))}
 const tkDayOf=doc=>{const d=UI.tk.day;return d&&d>=doc.from&&d<=doc.to?d:doc.from};
 const tkCarryTxt=(r,d,doc)=>`Logs ${r.carry.map(tkT).join(', ')} are the end of the ${d>doc.from?fmtS(addDays(d,-1))+' night shift':'night shift before this cut-off'}`;
 function tkDayCells(r){
-  if(!r.log)return r.rest?{inn:'REST DAY',out:'REST DAY',cls:''}:r.leave?{inn:'LEAVE',out:'LEAVE',cls:'info'}:{inn:'ABSENT',out:'ABSENT',cls:'bad'};
+  if(!r.log)return r.rest?{inn:'REST DAY',out:'REST DAY',cls:''}:r.nw?{inn:'NO WORK',out:'NO WORK',cls:''}:r.leave?{inn:'LEAVE',out:'LEAVE',cls:'info'}:{inn:'ABSENT',out:'ABSENT',cls:'bad'};
   const t=r.log.t,c=r.c,odd=c?c.odd:t.length%2;
   return{inn:c&&c.noIn?'':tkT(t[0]),out:odd?'':tkT(t[t.length-1]),late:c?c.late:0,reg:c?c.reg:null,ot:c?c.ot:0,nd:c?c.nd:0,ndot:c?c.ndot:0,c,odd};
 }
@@ -1718,7 +1718,7 @@ function tkDayView(doc){
   h+=`<div class="tw" style="margin-top:6px"><table class="tbl tk-day" style="min-width:1040px"><thead><tr class="tk-hd"><th>Employee</th><th>AC-No.</th><th class="c">IN</th><th class="c">OUT</th><th class="c">LATE<div class="sub">min</div></th><th class="c">REG HRS</th><th class="c">OT<div class="sub">hrs</div></th><th class="c">ND<div class="sub">hrs</div></th><th class="c">NDOT<div class="sub">hrs</div></th><th>Remarks</th></tr></thead><tbody>
   ${rows.map(r=>{const x=tkDayCells(r),c=x.c;
     const hrc=r.log&&r.log.hr?`<span class="chip info" title="${esc((r.log.hr.byName?'By '+r.log.hr.byName+', ':'')+fmtTs(r.log.hr.at))}">${tkHrTxt(r.log.hr)}</span>`:'';
-    const fixb=r.e&&(r.log||!r.rest&&!r.leave)?`<button type="button" class="btn ghost sm" data-act="tk-fix" data-id="${esc(r.k)}" data-k="${d}" data-write>${ic('edit')}${r.log?'Edit logs':'Enter logs'}</button>`:'';
+    const fixb=r.e&&(r.log||!r.rest&&!r.nw&&!r.leave)?`<button type="button" class="btn ghost sm" data-act="tk-fix" data-id="${esc(r.k)}" data-k="${d}" data-write>${ic('edit')}${r.log?'Edit logs':'Enter logs'}</button>`:'';
     const rem=[hrc,r.carry?`<span class="chip info">${esc(tkCarryTxt(r,d,doc))}</span>`:'',!r.e?'<span class="chip bad">Not in 201 files</span>':'',x.odd?`<span class="chip warn">Missing log${(c&&c.noIn?' (no time in)':c&&c.noOut?' (no time out)':'')}</span>`:'',c&&c.lone!=null?`<span class="chip">One tap only at ${tkFt(c.lone)}</span>`:'',c&&c.ut?`<span class="chip warn">Undertime ${c.ut}m</span>`:'',c&&c.ob?`<span class="chip bad">Overbreak ${c.ob}m</span>`:'',r.log&&!r.rule&&r.e?'<span class="chip">No time keep rules for this site yet</span>':''].join('');
     return`<tr ${r.log?`class="click" data-act="tk-view" data-id="${esc(r.k)}" tabindex="0"`:''}><td><div class="nm">${r.e?esc(fullName(r.e)):esc(r.name||'Unknown name')}</div><div class="sub">${r.e?esc(r.e.client||''):'Name from the biometrics file'}${r.log&&TK_TYPES[r.log.type]?` · <b>${TK_TYPES[r.log.type].name} shift</b>${r.log.set?' (roster)':''}`:''}</div></td><td class="num">${esc(r.emp)}</td>
       ${r.log?cell(x.inn||'<span class="att-muted">—</span>')+cell(x.out||'<span class="att-muted">—</span>')+cell(x.late||'',x.late?'att-warn':'')+cell(x.reg==null?'':`<b>${tkNum(x.reg)}</b>`)+cell(tkNum(x.ot))+cell(tkNum(x.nd))+cell(tkNum(x.ndot))
@@ -1837,7 +1837,7 @@ function tkCutSummary(doc){
   const by={},order=[];
   for(let d=doc.from;d<=doc.to;d=addDays(d,1))tkDayFiltered(doc,d).forEach(r=>{
     let g=by[r.k];if(!g){g=by[r.k]={name:r.e?fullName(r.e):r.name||'',emp:r.emp,client:r.e?r.e.client||'':'Not in 201 files',e:r.e,present:0,absent:0,leave:0,rest:0,miss:0,late:0,ut:0,ob:0,reg:0,ot:0,nd:0,ndot:0};order.push(g)}
-    if(!r.log){if(r.rest)g.rest++;else if(r.leave)g.leave++;else g.absent++;return}
+    if(!r.log){if(r.rest||r.nw)g.rest++;else if(r.leave)g.leave++;else g.absent++;return}
     g.present++;const c=r.c;if(c?c.odd:r.log.t.length%2)g.miss++;
     if(c){g.late+=c.late||0;g.ut+=c.ut||0;g.ob+=c.ob||0;g.reg+=c.reg||0;g.ot+=c.ot||0;g.nd+=c.nd||0;g.ndot+=c.ndot||0}});
   return order;
@@ -1899,20 +1899,27 @@ async function tkSched(k,d,v){
 // holiday of one employee's date in a Time Keep upload (user, 2026-12-09: holidays are sometimes swapped; per employee):
 // doc.hol {"<AC-No.>|<date>": "reg"|"sh"|"rh"}. Without a pick the date follows the holiday list (proclamations +
 // holiday memos); any other date is a regular day. A key with only a date applies to everyone.
-const TK_HOL=[['reg','REGULAR DAY'],['sh','SPECIAL HOLIDAY'],['rh','LEGAL HOLIDAY']];
+// User, 2026-12-10: also NO WORK SCHEDULE ('nw': not worked = not absent, no pay; worked = ordinary day, my pick) and
+// REST DAY ('rd': not worked = rest day; worked = 130%, like a special holiday). Without a pick the 201 rest day shows
+// as REST DAY. REGULAR DAY / NO WORK SCHEDULE on the 201 rest day = not a rest day that day (swapped rest day).
+const TK_HOL=[['reg','REGULAR DAY'],['nw','NO WORK SCHEDULE'],['rd','REST DAY'],['sh','SPECIAL HOLIDAY'],['rh','LEGAL HOLIDAY']];
+const tkHolPick=(doc,k,d)=>{const H=(doc&&doc.hol)||{};return H[k+'|'+d]||H[d]||''};
+// rest day of one employee's date: HR's pick first, else the 201 rest day
+function tkRestOn(doc,k,e,d){const p=tkHolPick(doc,k,d);return p==='rd'?true:p==='reg'||p==='nw'?false:isRest(e,d)}
+const tkHolAuto=(e,d)=>{const a=prHolidays()[d];return a?a.kind:e&&isRest(e,d)?'rd':'reg'};
 function prDocHol(doc,k){
-  const m={...prHolidays()},set=(d,v)=>{if(v==='reg')delete m[d];else if(v==='sh'||v==='rh')m[d]={kind:v,name:m[d]&&m[d].kind===v?m[d].name:(m[d]?m[d].name+' · ':'')+'set in Time Keep'}};
+  const m={...prHolidays()},set=(d,v)=>{if(v!=='sh'&&v!=='rh')delete m[d];else if(v==='sh'||v==='rh')m[d]={kind:v,name:m[d]&&m[d].kind===v?m[d].name:(m[d]?m[d].name+' · ':'')+'set in Time Keep'}};
   const H=(doc&&doc.hol)||{};Object.entries(H).forEach(([x,v])=>{if(!x.includes('|'))set(x,v)});
   if(k!=null)Object.entries(H).forEach(([x,v])=>{const i=x.lastIndexOf('|');if(i>0&&x.slice(0,i)===k)set(x.slice(i+1),v)});
   return m;
 }
 function tkHolSel(doc,k,d){
-  const a=prHolidays()[d],H=doc.hol||{},p=H[k+'|'+d]||H[d],v=p||(a?a.kind:'reg'),id=`hol-${esc(k)}-${d}`;
+  const e=tkIndex(S.employees)[k],p=tkHolPick(doc,k,d),v=p||tkHolAuto(e,d),id=`hol-${esc(k)}-${d}`;
   return`<span style="display:inline-flex;gap:6px;align-items:center"><label class="sr" for="${id}">Day type on ${fmtS(d)}</label><select id="${id}" data-hol="${esc(k)}|${d}" ${canEdit('payroll')?'':'disabled'} style="min-height:34px;${v!=='reg'?'font-weight:700':''}">${TK_HOL.map(([x,l])=>`<option value="${x}" ${x===v?'selected':''}>${l}</option>`).join('')}</select>${p?'<span class="sub">set by HR</span>':''}</span>`;
 }
 async function tkHolSet(k,d,v){
-  const doc=tkCur();if(!doc)return;const hol={...(doc.hol||{})},a=prHolidays()[d],key=k+'|'+d;
-  if(v===(a?a.kind:'reg'))delete hol[key];else hol[key]=v;
+  const doc=tkCur();if(!doc)return;const hol={...(doc.hol||{})},key=k+'|'+d;
+  if(v===tkHolAuto(tkIndex(S.employees)[k],d)&&!hol[d])delete hol[key];else hol[key]=v;
   await save('timekeep',{...doc,hol});S.timekeep=S.timekeep.map(x=>x.id===doc.id?{...doc,hol}:x);renderView();
   if(MD.open&&MD.dataset.tkview===k){const b=MD.querySelector('.mbody'),y=b?b.scrollTop:0;tkView(k);const b2=MD.querySelector('.mbody');if(b2)b2.scrollTop=y}
   const e=tkIndex(S.employees)[k];toast(`${e?fullName(e)+"'s ":''}${fmtS(d)}: ${TK_HOL.find(x=>x[0]===v)[1]}. Payroll uses it.`);
@@ -2083,9 +2090,10 @@ function prCalc(doc,g,hol,phm){
   // per day type (basic / rest / sh / rh) for the payslip lines: late (late + overbreak) and undertime, ND, NDOT
   const B={};['basic','rest','sh','rh'].forEach(k=>B[k]={late:{m:0,a:0},ut:{m:0,a:0},nd:{n:0,a:0},ndot:{n:0,a:0}});const LV={sl:{n:0,a:0},vl:{n:0,a:0},sil:{n:0,a:0}};
   // the workday before a holiday (the employee's rest days skipped): present or on paid leave? Before this cut-off: yes.
-  const before=d=>{let x=addDays(d,-1);for(let i=0;i<7&&isRest(e,x);i++)x=addDays(x,-1);if(x<doc.from)return true;const r=g.days[x];if(!r)return false;
+  const off=d=>tkRestOn(doc,g.k,e,d)||tkHolPick(doc,g.k,d)==='nw';
+  const before=d=>{let x=addDays(d,-1);for(let i=0;i<7&&off(x);i++)x=addDays(x,-1);if(x<doc.from)return true;const r=g.days[x];if(!r)return false;
     if(r.log)return!(r.c&&r.c.odd);if(hol[x])return true;return!!(r.leave&&prLeavePaid(r.leave)>0)};
-  Object.keys(g.days).sort().forEach(d=>{const r=g.days[d],h=hol[d],kind=h?h.kind:'',rest=isRest(e,d);
+  Object.keys(g.days).sort().forEach(d=>{const r=g.days[d],h=hol[d],kind=h?h.kind:'',rest=tkRestOn(doc,g.k,e,d);
     if(h)holDays.push(d);
     if(r.log){let c=r.c;
       const nt=c&&(c.odd||c.ut>0)?prNightTail(doc,g,d,r):null;if(nt){c=nt.c;nightEnd.push({d,est:nt.est})}
@@ -2103,7 +2111,7 @@ function prCalc(doc,g,hol,phm){
       return}
     if(kind==='rh'&&!rest){if(before(d)){E.rhoff.n++;E.rhoff.a+=daily}return}
     if(kind==='sh'&&!rest)return; // special non-working day not worked: no work, no pay
-    if(r.rest){st.rest++;return}
+    if(r.rest||r.nw){st.rest++;return}
     if(r.leave){const p=prLeavePaid(r.leave);E.leave.n+=p;E.leave.a+=p*daily;if(p<1)st.unpaidLeave+=1-p;
       const lt=r.leave.type||'',lk=/sick/i.test(lt)?'sl':/service|\bsil\b/i.test(lt)?'sil':'vl';LV[lk].n+=p;LV[lk].a+=p*daily;return}
     st.absent++});
