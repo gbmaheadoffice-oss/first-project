@@ -1613,17 +1613,20 @@ function tkRowell(e,ts,d,type,hr,setLen){
   // a break outside every slot goes to the nearest slot not used yet (user, 2026-12-07: Ordoñez AC 145 Nov 2, QC, 9:16 –
   // 9:34 AM, 1 min after the 8:40 – 9:15 slot = the morning break, 15 allowed, overbreak 3; it got the 1-hr meal before).
   // Not for a lone break on a 6-2 day (Saturdays out at 2 PM, one break around 9 – 10 AM): it keeps the 30 min (user's choice)
+  // a break that runs past the schedule end is the OT break (user, 2026-12-10: Cedre AC 354 Dec 1 night, 1:58 – 2:15 AM
+  // with the shift ending 2:00 AM got 0 allowed = overbreak 17; it is the 15-min break after the schedule, overbreak 2)
+  const pre=(a,b0)=>a<end&&!(b0!=null&&b0>end);
   if(slotOn&&!(len<540&&spans.length===1))spans.forEach(([a,b0],i)=>{if(inSlot[i])return;const b=b0==null?a:b0;let best=null,bd=Infinity;
-    dep.s.forEach(([k,x,y])=>{if(used[k]||(a<end)!==(k!=='pm'))return;const dd=a>y+shift?a-y-shift:b<x+shift?x+shift-b:0;if(dd<bd){bd=dd;best=k}});
+    dep.s.forEach(([k,x,y])=>{if(used[k]||pre(a,b0)!==(k!=='pm'))return;const dd=a>y+shift?a-y-shift:b<x+shift?x+shift-b:0;if(dd<bd){bd=dd;best=k}});
     if(best){used[best]=1;inSlot[i]=best}});
   // an 8-hour day with no OT and only one break (user, 2026-12-08: "pag 8hrs lang buong duty, allowed 30 mins break, single
   // break"): that break gets 30 min wherever it falls, even in the 15-min morning slot
   const noOT=out==null||otBlock(out-Math.max(otFrom,inn))===0;
   // except the days HR listed in RW_BRK15 (AC-No.|date): the lone break keeps its slot
   if(len<540&&noOT&&spans.length===1&&spans[0][0]<end&&!RW_BRK15[`${tkKey(e.biometricId||'')}|${d}`])inSlot[0]=slotOn?'meal':null;
-  let pre=0,post=used.pm?1:0;const free=spans.filter((x,i)=>x[0]<end&&!inSlot[i]),nPre=free.length;
+  let npre=0,post=used.pm?1:0;const free=spans.filter((x,i)=>pre(x[0],x[1])&&!inSlot[i]),nPre=free.length;
   const AL=used.am&&used.meal?[]:used.am?[mealA]:used.meal?[15]:nPre===1?[mealA]:[15,mealA];
-  for(const[i,[a,b0]]of spans.entries()){const allow=inSlot[i]?slotA[inSlot[i]]:a<end?(AL[pre++]||0):post++?0:15;
+  for(const[i,[a,b0]]of spans.entries()){const allow=inSlot[i]?slotA[inSlot[i]]:pre(a,b0)?(AL[npre++]||0):post++?0:15;
     if(b0==null){breaks.push({a,b:a+allow,dur:allow,allow,ob:0,ot:a>=end,lone:1});continue}
     const dur=b0-a;breaks.push({a,b:b0,dur,allow,ob:Math.max(0,dur-allow),ot:a>=end})}
   // with no time in or no time out the logs cannot be paired into breaks, so no overbreak is counted (HR fixes the day)
