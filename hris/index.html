@@ -1681,7 +1681,9 @@ function tkHeadOffice(e,ts,d,type,hr){
   // OT in whole 30-minute blocks, rounded down (user, 2026-12-14: 5:10 PM on an 8–4 schedule = 1 hr)
   const otRaw=out==null?0:Math.max(0,out-end),ap=!!d&&tkHoAp(e,d),ot=ap?otBlock(otRaw):0;
   const nd=out==null?0:tkNight(start,Math.min(out,end)),ndot=ot?Math.min(ot,otBlock(tkNight(end,out))):0;
-  const reg=out==null?null:Math.max(0,480-late-ut-ob);
+  // late stays late (user, 2026-12-14, unlike Rowell): it does not come off the regular hours or the OT; payroll deducts it
+  // on its own at the day's rate
+  const reg=out==null?null:Math.max(0,480-ut-ob);
   return{...base,sched:`${tkFt(start)} – ${tkFt(end)}`,start,len,meal:allow,late,ut,breaks,ob,reg,ot,otBlk:ot,otRaw,nd,ndot,odd,otNoAp:!ap?otBlock(otRaw):0};
 }
 const TK_RULES=[{name:'Rowell',test:c=>/^rowell/i.test(c||''),day:tkRowell},{name:'Head Office',test:c=>/^head office$/i.test(String(c||'').trim()),day:tkHeadOffice}];
