@@ -757,7 +757,7 @@ const ACT_PART={'add-emp':'employees','edit-emp':'employees',upload:'employees',
   'file-leave':'leaves','req-permit':'leaves',decide:'leaves',del:'leaves','apr-decide':'approvals',
   'att-edit':'attendance','att-import':'attendance','decide-ot':'attendance','link-ot':'attendance','pol-save':'attendance','pol-discard':'attendance',
   eval:'evaluations','client-eval':'evaluations','link-ceval':'evaluations',regularize:'evaluations',
-  'issue-memo':'da','grv-new':'da','issue-cmemo':'comms','issue-hol':'comms','app-sync':'applicants','tk-upload':'payroll','tk-del':'payroll','tk-fix':'payroll','tk-sched':'payroll','pr-ded':'payroll',
+  'issue-memo':'da','grv-new':'da','issue-cmemo':'comms','issue-hol':'comms','app-sync':'applicants','tk-upload':'payroll','tk-upload-ho':'payroll','tk-del':'payroll','tk-fix':'payroll','tk-sched':'payroll','pr-ded':'payroll',
   'clear-sample':'admin','user-add':'admin','user-edit':'admin','user-pass':'admin','user-onoff':'admin','user-reload':'admin'};
 const actOK=a=>!ACT_PART[a]||canEdit(ACT_PART[a]);
 function applyAccessCss(){
@@ -1685,7 +1685,7 @@ function tkHeadOffice(e,ts,d,type,hr){
 const TK_RULES=[{name:'Rowell',test:c=>/^rowell/i.test(c||''),day:tkRowell},{name:'Head Office',test:c=>/^head office$/i.test(String(c||'').trim()),day:tkHeadOffice}];
 const tkRule=e=>e&&TK_RULES.find(r=>r.test(e.client))||null;
 // 201 files by Biometric ID no. (the AC-No. in the biometrics file)
-function tkIndex(list){const m={};list.forEach(e=>{if(e.biometricId)m[tkKey(e.biometricId)]=e});return m}
+function tkIndex(list){const m={};list.forEach(e=>{const k=tkEmpId(e);if(k)m[tkKey(k)]=e});return m}
 const tkSorted=()=>S.timekeep.slice().sort((a,b)=>(b.createdAt||'')<(a.createdAt||'')?-1:1);
 const tkCur=()=>{const L=tkSorted();return L.find(x=>x.id===UI.tk.id)||L[0]||null};
 // one line per biometric ID in the upload, limited to the sites the account may see
@@ -1713,8 +1713,8 @@ function tkDayRows(doc,d){
   // logs on this date that belong to the shift of the night before (e.g. 12:26 AM – 6:00 AM)
   const raw={};(doc.rows||[]).forEach(r=>{if(r.d===d)raw[tkKey(r.emp)]=r.t});
   const out=[],seen=new Set();
-  S.employees.filter(e=>e.biometricId&&sites.has(e.client)&&(isActive(e)||logs[tkKey(e.biometricId)])&&!(e.hireDate&&e.hireDate>d)).forEach(e=>{const k=tkKey(e.biometricId);if(seen.has(k))return;seen.add(k);
-    const lg=logs[k],rule=tkRule(e);out.push({k,emp:e.biometricId,e,rule,log:lg||null,carry:!lg&&raw[k]?raw[k]:null,c:lg&&rule?rule.day(e,lg.t,d,lg.type,!!lg.hr,lg.len):null,rest:!lg&&tkRestOn(doc,k,e,d),nw:!lg&&tkHolPick(doc,k,d)==='nw',hol:!lg&&(tkHolKind(tkHolPick(doc,k,d))||(!tkHolPick(doc,k,d)&&prHolidays()[d]?prHolidays()[d].kind:'')),leave:!lg&&!tkRestOn(doc,k,e,d)&&tkHolPick(doc,k,d)!=='nw'&&leaveOn(e.id,d)})});
+  S.employees.filter(e=>tkEmpId(e)&&sites.has(e.client)&&(isActive(e)||logs[tkKey(tkEmpId(e))])&&!(e.hireDate&&e.hireDate>d)).forEach(e=>{const k=tkKey(tkEmpId(e));if(seen.has(k))return;seen.add(k);
+    const lg=logs[k],rule=tkRule(e);out.push({k,emp:tkEmpId(e),e,rule,log:lg||null,carry:!lg&&raw[k]?raw[k]:null,c:lg&&rule?rule.day(e,lg.t,d,lg.type,!!lg.hr,lg.len):null,rest:!lg&&tkRestOn(doc,k,e,d),nw:!lg&&tkHolPick(doc,k,d)==='nw',hol:!lg&&(tkHolKind(tkHolPick(doc,k,d))||(!tkHolPick(doc,k,d)&&prHolidays()[d]?prHolidays()[d].kind:'')),leave:!lg&&!tkRestOn(doc,k,e,d)&&tkHolPick(doc,k,d)!=='nw'&&leaveOn(e.id,d)})});
   Object.keys(logs).forEach(k=>{if(seen.has(k)||all[k])return;const lg=logs[k];out.push({k,emp:lg.emp,name:lg.name,e:null,rule:null,log:lg,c:null})});
   return out.sort((a,b)=>a.e&&b.e?sortName(a.e,b.e):a.e?-1:b.e?1:a.emp.localeCompare(b.emp,undefined,{numeric:true}));
 }
@@ -1786,7 +1786,7 @@ async function tkRosterSet(key,v){
 VIEWS.timekeep=function(){
   const f=UI.tk,L=tkSorted(),doc=tkCur();
   let h=groupTabs()+ph('Time Keep',`Upload the attendance log extracted from the biometrics device for each cut-off. Every time log is kept per employee and per day. The <b>AC-No.</b> in the file is matched to the <b>Biometric ID no.</b> in each employee’s 201 file. Late, undertime, overbreak, regular hours and OT follow each site’s time keep rules (set for: ${TK_RULES.map(r=>r.name).join(', ')}).`,
-    `${doc?`<button class="btn ghost" data-act="tk-xlsx">${ic('download')}Export to Excel</button>`:''}<button class="btn" data-act="tk-upload" data-write>${ic('upload')}Upload biometrics file</button>`);
+    `${doc?`<button class="btn ghost" data-act="tk-xlsx">${ic('download')}Export to Excel</button>`:''}<button class="btn" data-act="tk-upload" data-write>${ic('upload')}Upload biometrics file</button>${S.employees.some(isHO)?`<button class="btn" data-act="tk-upload-ho" data-write>${ic('upload')}Upload Head Office files</button>`:''}`);
   if(!doc)return h+emptyBlock('No biometrics file yet','Upload the extraction from the biometrics device (Excel, CSV, or the .dat / .txt attendance log) to see the time logs here.');
   const all=f.mode==='emp'?tkFiltered(doc):[],rows=all.filter(tkTest[f.tab]||tkTest.All);
   const clients=[...new Set(CLIENTS.concat(S.employees.map(e=>e.client).filter(Boolean)))];
@@ -1886,6 +1886,108 @@ function tkUpload(){
       if(JSON.stringify(doc).length>8e6){setErr(f.querySelector('#tk-file'),'This file is too large for one upload. Extract one cut-off at a time and upload it.');return false}
       await save('timekeep',doc);UI.tk.id=doc.id;UI.tk.tab='All';
       toast(`Uploaded ${fname}: ${new Set(parsed.rows.map(r=>tkKey(r.emp))).size} employees, ${fmt(doc.from)} – ${fmt(doc.to)}.`);
+    }});
+}
+/* ---- Head Office uploads (user, 2026-12-14): several files at once (biometrics logs and time keep sheets) ----
+   Each Head Office person logs on a different device, so the ID numbers clash between files (235, 1000, 2, 5 …) and the
+   201 Biometric ID cannot be used. Each file's IDs / names are matched to a Head Office 201 file by the name in the file
+   (office device: "loteyro"; DTR sheet: "LORENZANA, WINNIE FABON") or by the file name ("Winnie DTR …", "XY DTR …").
+   HR checks the match before saving; it is remembered for the next upload (doc.hoMap). Time Keep keys these employees by
+   tkEmpId: the 201 Biometric ID when there is one, else HO-<employee no.>. Formats read: the office device log
+   (UDISKLOG .txt), Excel DTR sheets (a row of dates, IN / OUT under each date, one row per employee), Excel log lists
+   (ID | date time) and anything the Rowell reader understands (e.g. the .dat attendance log). Logs from every file of the
+   same person and day are combined. */
+const isHO=e=>/^head office$/i.test(String(e&&e.client||'').trim());
+const tkEmpId=e=>e?(e.biometricId||(isHO(e)?'HO-'+(e.empNo||e.id):'')):'';
+const tkLetters=s=>String(s||'').toLowerCase().replace(/[^a-z]/g,'');
+// "5:50 AM", "15:02", "07:04:12", "11/26/26 15:02" → "HH:MM"
+function tkHm(s){const m=/(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])?/i.exec(String(s||''));if(!m)return'';let h=+m[1];const ap=(m[3]||'').toLowerCase();
+  if(ap==='p'&&h<12)h+=12;if(ap==='a'&&h===12)h=0;return h>23||+m[2]>59?'':pad(h)+':'+m[2]}
+// "2026/12/11", "2026-12-11", "11/26/26", "11/26/2026", "Thursday, November 26, 2026" → "YYYY-MM-DD"
+function tkYmd(s){s=String(s||'');let m=/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/.exec(s);if(m)return`${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+  m=/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(s);if(m)return`${m[3].length===2?2000+ +m[3]:+m[3]}-${pad(+m[1])}-${pad(+m[2])}`;
+  m=/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/i.exec(s);
+  return m?`${m[3]}-${pad('janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].toLowerCase())/3+1)}-${pad(+m[2])}`:''}
+// every log in one file: [{src, id, name, d, t}]
+async function tkHoRead(file){
+  const out=[],src=file.name,low=src.toLowerCase();
+  const add=(id,name,d,t)=>{if(d&&t)out.push({src,id:String(id||'').trim().replace(/^0+(?=\d)/,''),name:String(name||'').replace(/\s+/g,' ').trim(),d,t})};
+  if(/\.(xlsx|xls|xlsm|ods)$/.test(low)){
+    const X=await loadXLSX(),wb=X.read(await file.arrayBuffer(),{type:'array'});
+    for(const n of wb.SheetNames){const a=X.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:''}).map(r=>r.map(x=>String(x).trim()));
+      // DTR sheet: a row of dates, then IN / OUT under each date, then one row per employee with the name in column A
+      const isDay=x=>!!tkYmd(x)&&/[a-z]{3}/i.test(x),dr=a.findIndex(r=>r.filter(isDay).length>=2);
+      const hr=dr<0?-1:a.findIndex((r,i)=>i>dr&&r.some(x=>/^in$/i.test(x))&&r.some(x=>/^out$/i.test(x)));
+      if(hr>0){const colDate=[];let cur='';for(let c=0;c<Math.max(a[dr].length,a[hr].length);c++){if(isDay(a[dr][c]))cur=tkYmd(a[dr][c]);colDate[c]=cur}
+        for(let i=hr+1;i<a.length;i++){const r=a[i],nm=r[0]||'';if(!/[a-z]{3}/i.test(nm)||/^\d|total|prepared|approved|noted|checked/i.test(nm))continue;
+          a[hr].forEach((h,c)=>{if(/^(in|out)$/i.test(h)&&colDate[c])add('',nm,colDate[c],tkHm(r[c]))})}
+        continue}
+      // log list: an ID number and a date and time on each row (e.g. sheet "LOGS": 1000 | 11/26/26 15:02)
+      a.forEach(r=>{const c=r.filter(x=>x!=='');if(c.length<2||!/^\d+$/.test(c[0]))return;const dt=c.slice(1).find(x=>tkYmd(x)&&tkHm(x));
+        if(dt)add(c[0],c.slice(1).find(x=>/[a-z]{3}/i.test(x)&&!tkYmd(x))||'',tkYmd(dt),tkHm(dt.replace(/^\S*\d[\/-]\d+[\/-]\d+\s*/,'')))})}
+  }else{
+    const text=await file.text();
+    // office device log (UDISKLOG): No, Mchn, EnNo, Name, Mode, IOMd, DateTime
+    if(/UDISKLOG|\bEnNo\b/.test(text))text.replace(/\r/g,'').split('\n').forEach(l=>{const c=l.split('\t').map(x=>x.trim());
+      const dt=c.find(x=>/\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}/.test(x));if(!dt||!/^\d+$/.test(c[0]||'')||!/^\d+$/.test(c[2]||''))return;
+      add(c[2],c.slice(3).find(x=>/[a-z]/i.test(x))||'',tkYmd(dt),tkHm(dt.replace(/^\S+\s+/,'')))});
+  }
+  if(!out.length){try{const p=tkParseBest(await tkCells(file));if(!p.err)p.rows.forEach(r=>r.t.forEach(t=>add(r.emp,r.name,r.d,t)))}catch(e){}}
+  return out;
+}
+// one ID / name of one file; the key the match is remembered by: the name in the file, else the file name's first word + ID
+const tkHoGroup=x=>x.src+'|'+x.id+'|'+x.name;
+const tkHoMem=x=>x.name?'n:'+tkLetters(x.name):'f:'+tkLetters((x.src.match(/[A-Za-z]+/)||[''])[0])+'|'+x.id;
+function tkHoGuess(x,emps,mem){
+  const k=tkHoMem(x);if(mem[k]&&emps.some(e=>e.id===mem[k]))return mem[k];
+  const STOP=/^(dtr|logs?|time|timekeep|keep|in|out|nov|dec|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|the|and|glg|att|attlog|report)$/;
+  const words=(x.name||x.src.replace(/\.[^.]+$/,'')).toLowerCase().split(/[^a-z]+/).filter(w=>w.length>=2&&!STOP.test(w));
+  const score=e=>{const ln=tkLetters(e.lastName),fn=String(e.firstName||'').toLowerCase().split(/[^a-z]+/).filter(Boolean);let s=0;
+    words.forEach(w=>{if(w===ln)s=Math.max(s,3);else if(fn.includes(w))s=Math.max(s,2);else if(w.length>=2&&fn[0]&&fn[0].startsWith(w))s=Math.max(s,1)});return s};
+  const sc=emps.map(e=>[e,score(e)]).filter(z=>z[1]>0).sort((a,b)=>b[1]-a[1]);
+  return sc.length&&(sc.length===1||sc[0][1]>sc[1][1])?sc[0][0].id:'';
+}
+function tkUploadHO(){
+  let logs=[],groups=[],fnames=[];
+  const emps=S.employees.filter(isHO).sort(sortName),mem={};
+  tkSorted().filter(x=>x.hoMap).forEach(x=>Object.assign(mem,x.hoMap));
+  const sp=prSpec('Head Office');
+  openModal({title:'Upload Head Office files',wide:1,
+    body:`<p class="help" style="margin:0">Choose <b>all</b> the Head Office files at once (hold <b>Ctrl</b> and click each file): the office biometrics log (.txt), the DTR / time keep Excel files and the .dat logs. Each person is matched to a Head Office 201 file by the <b>name</b> in the file or in the file name. Check the matches below before uploading.</p>
+    <div class="fg"><div class="field full"><label for="tkh-file">Head Office files</label><input id="tkh-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,.dat"></div></div>
+    <div id="tkh-prev"></div>`,
+    submitLabel:'Upload',
+    onOpen:f=>{const box=f.querySelector('#tkh-prev');
+      const draw=()=>{if(!logs.length){box.innerHTML='<div class="formerr">No time logs could be read from these files.</div>';return}
+        const ds=[...new Set(logs.map(x=>x.d))].sort(),per=specPeriods(sp,ds[0],ds[ds.length-1]).reverse();
+        const n=p=>logs.filter(x=>x.d>=p[0]&&x.d<=p[1]).length,best=per.reduce((b,p)=>n(p)>n(b)?p:b,per[0]);
+        box.innerHTML=`<div class="field" style="margin-top:10px"><label for="tkh-cut">Cut-off to upload</label><select id="tkh-cut" name="cut">${per.filter(p=>n(p)).map(p=>`<option value="${p[0]}|${p[1]}" ${p===best?'selected':''}>${fmtS(p[0])} – ${fmt(p[1])} (${n(p)} logs)</option>`).join('')}</select>
+          <p class="help" style="margin:4px 0 0">Only the logs of this cut-off are saved; the files' other dates are left out. It is added to this cut-off's Head Office upload if there is one.</p></div>
+          <div class="tw" style="margin-top:10px"><table class="tbl" style="min-width:640px"><thead><tr><th>File</th><th>ID in file</th><th>Name in file</th><th class="r">Logs</th><th>Head Office employee</th></tr></thead><tbody>
+          ${groups.map((g,i)=>`<tr><td style="max-width:220px;overflow-wrap:anywhere">${esc(g.src)}</td><td class="num">${esc(g.id||'—')}</td><td>${esc(g.name||'—')}</td><td class="r num">${logs.filter(x=>tkHoGroup(x)===g.k).length}</td>
+            <td><label class="sr" for="tkh-m${i}">Employee for ${esc(g.name||g.id)} in ${esc(g.src)}</label><select id="tkh-m${i}" name="m${i}" style="min-width:220px"><option value="">— Skip (not saved) —</option>${emps.map(e=>`<option value="${e.id}" ${e.id===g.guess?'selected':''}>${esc(fullName(e))}</option>`).join('')}</select>${g.guess?'':'<div class="sub att-warn">No match found: pick the employee or skip</div>'}</td></tr>`).join('')}
+          </tbody></table></div>`};
+      f.querySelector('#tkh-file').addEventListener('change',async ev=>{const files=[...ev.target.files];logs=[];groups=[];box.innerHTML='';if(!files.length)return;
+        box.innerHTML='<p class="help">Reading the files…</p>';fnames=files.map(x=>x.name);const bad=[];
+        for(const file of files){try{const r=await tkHoRead(file);if(!r.length)bad.push(file.name);logs.push(...r)}catch(err){bad.push(file.name)}}
+        const seen={};logs.forEach(x=>{const k=tkHoGroup(x);if(!seen[k])groups.push(seen[k]={k,src:x.src,id:x.id,name:x.name,mem:tkHoMem(x)})});
+        groups.forEach(g=>{g.guess=tkHoGuess(g,emps,mem)});
+        draw();if(bad.length)box.insertAdjacentHTML('afterbegin',`<div class="formerr">No time logs could be read from: ${bad.map(esc).join(', ')}</div>`)});
+    },
+    onSubmit:async(fd,f)=>{
+      if(!logs.length){setErr(f.querySelector('#tkh-file'),'Choose the Head Office files.');return false}
+      const[a,b]=String(fd.get('cut')||'').split('|'),map={},hoMap={};
+      groups.forEach((g,i)=>{const id=fd.get('m'+i);if(id){map[g.k]=S.employees.find(e=>e.id===id);hoMap[g.mem]=id}});
+      const by={};logs.forEach(x=>{const e=map[tkHoGroup(x)];if(!e||x.d<a||x.d>b)return;const k=tkEmpId(e)+'|'+x.d;
+        (by[k]||(by[k]={emp:tkEmpId(e),name:fullName(e),d:x.d,t:[]})).t.push(x.t)});
+      const rows=Object.values(by).map(r=>({...r,t:[...new Set(r.t)].sort((p,q)=>tkMins(p)-tkMins(q))}));
+      if(!rows.length){setErr(f.querySelector('#tkh-file'),'No logs to save: match at least one person, or pick another cut-off.');return false}
+      const fname=fnames.join(', ');let last=null;
+      for(const x of tkPlan(rows)){const doc=x.doc?{...tkMerge(x.doc,x.rows,fname),hoMap:{...(x.doc.hoMap||{}),...hoMap}}
+          :{id:'tk_'+uid(),client:'Head Office',fileName:fname,note:'',from:x.from,to:x.to,by:MEID,byName:ME.name||ME.email||'',bad:0,rows:x.rows,hoMap};
+        await save('timekeep',doc);last=doc}
+      UI.tk.id=last.id;UI.tk.tab='All';UI.tk.day=rows.map(r=>r.d).sort().pop();
+      toast(`Uploaded Head Office logs of ${new Set(rows.map(r=>r.emp)).size} employee${new Set(rows.map(r=>r.emp)).size===1?'':'s'}, ${fmtS(a)} – ${fmt(b)}.`);
     }});
 }
 /* Cut-off summary: one line per employee for the whole cut-off (from the per-day rows, so absences, leaves and rest days
@@ -1994,7 +2096,7 @@ function tkFix(k,d){
   const from=(TK_TYPES[ty]||TK_TYPES.day).from;
   const row=t=>`<div class="fx-row" style="display:flex;gap:8px;align-items:center;margin-top:6px"><span class="fx-lb" style="width:84px;font-weight:600"></span><input type="time" aria-label="Log time" value="${t?`${pad(Math.floor(tkMins(t)%1440/60))}:${pad(tkMins(t)%60)}`:''}" style="max-width:150px"><span class="sub fx-nd"></span><button type="button" class="icon-btn" data-rm aria-label="Remove this log" title="Remove this log">${ic('x')}</button></div>`;
   openModal({title:`Edit logs · ${esc(fullName(e))}`,
-    body:`<p class="help" style="margin:0"><b>${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</b> · AC-No. ${esc(e.biometricId)}${TK_TYPES[ty]?` · ${TK_TYPES[ty].name} shift`:''}${c?` (${esc(c.sched)})`:''}</p>
+    body:`<p class="help" style="margin:0"><b>${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</b> · AC-No. ${esc(tkEmpId(e))}${TK_TYPES[ty]?` · ${TK_TYPES[ty].name} shift`:''}${c?` (${esc(c.sched)})`:''}</p>
     <p class="help" style="margin:8px 0 0">Logs from the biometrics device: ${devT.length?devT.map(tkT).join(' · '):'<b>none</b>'}</p>
     <div id="fx-rows" style="margin-top:10px">${(sh?sh.t:[]).map(row).join('')}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn ghost sm" id="fx-add">${ic('plus')}Add log</button>${cur?`<button type="button" class="btn ghost sm" id="fx-reset">Use the device logs</button>`:''}</div>
@@ -2022,7 +2124,7 @@ function tkFix(k,d){
       // device logs" (with the list left as the device has it) goes back to the device logs and their guesses.
       const same=logs.length===devT.length&&logs.every((t,i)=>tkMins(t)===tkMins(devT[i])),back=same&&f.dataset.reset==='1';
       const fixes={...rest};
-      if(!back)fixes[key]={logs,emp:e.biometricId,by:MEID,byName:ME.name||ME.email||'',at:new Date().toISOString()};
+      if(!back)fixes[key]={logs,emp:tkEmpId(e),by:MEID,byName:ME.name||ME.email||'',at:new Date().toISOString()};
       else if(!cur)return;
       await save('timekeep',{...doc,fixes});
       toast(back?'Back to the device logs.':`Saved. ${fullName(e)}'s ${fmtS(d)} is recomputed.`);
@@ -2265,7 +2367,7 @@ VIEWS.payrun=function(){
   const BAS=['basic','rest','sh','rh','rhoff','leave'];
   const tot=k=>r2(all.reduce((t,p)=>t+(typeof k==='function'?k(p):p[k]),0));
   h+=`<div class="tw" style="margin-top:6px"><table class="tbl" style="min-width:1500px"><thead><tr><th>Employee</th><th class="r">Daily rate</th><th class="r">Days worked</th><th class="r">Basic, rest day, holiday &amp; leave</th><th class="r">OT</th><th class="r">ND / NDOT</th><th class="r">Gross pay</th><th class="r">Late / UT / Overbreak</th><th class="r">SSS</th><th class="r">PhilHealth</th><th class="r">Pag-IBIG</th><th class="r">Tax</th><th class="r">HMO</th><th class="r">Other deductions</th><th class="r">Net pay</th><th>Remarks</th></tr></thead><tbody>
-  ${all.map(p=>`<tr class="click" data-act="pr-view" data-id="${esc(p.k)}" tabindex="0"><td><div class="nm">${esc(fullName(p.e))}</div><div class="sub">${esc(p.e.empNo||'')}${p.e.empNo?' · ':''}AC-No. ${esc(p.e.biometricId)}</div></td>
+  ${all.map(p=>`<tr class="click" data-act="pr-view" data-id="${esc(p.k)}" tabindex="0"><td><div class="nm">${esc(fullName(p.e))}</div><div class="sub">${esc(p.e.empNo||'')}${p.e.empNo?' · ':''}AC-No. ${esc(tkEmpId(p.e))}</div></td>
     <td class="r num">${prM(p.daily)}</td><td class="r num">${p.st.worked}</td><td class="r num">${prM(prEarnSum(p,BAS))}</td><td class="r num">${prM(prOT(p,'a'))}${prOT(p,'n')?`<div class="sub">${prHrs(prOT(p,'n'))} h</div>`:''}</td><td class="r num">${prM(p.E.nd.a+p.E.ndot.a)}</td>
     <td class="r num"><b>${prM(p.gross)}</b></td><td class="r num">${prM(p.tard)}</td><td class="r num">${prM(p.G.sss)}</td><td class="r num">${prM(p.G.ph)}</td><td class="r num">${prM(p.G.pi)}</td><td class="r num">${prM(p.G.tax)}</td><td class="r num">${prM(p.G.hmo)}</td><td class="r num">${prM(p.otherT)}</td>
     <td class="r num"><b>${prM(p.net)}</b></td><td><div class="dchips">${prWarn(p)}</div></td></tr>`).join('')}
@@ -2357,7 +2459,7 @@ function prDed(k){
       const ded=[];for(const r of f.querySelectorAll('.pd-row')){const[l,a]=r.querySelectorAll('input');const label=l.value.trim(),v=unComma(a.value);
         if(!label&&!v)continue;if(!label){setErr(l,'Enter what the deduction is for.');return false}if(!(parseFloat(v)>0)){setErr(a,'Enter an amount.');return false}ded.push({label,amount:r2(parseFloat(v))})}
       const on=fd.getAll('gov'),skip=PR_GOV.map(x=>x[0]).filter(g=>!on.includes(g)),pay={...(doc.pay||{})};
-      if(ded.length||skip.length)pay[k]={ded,skip,emp:p.e.biometricId,by:MEID,byName:ME.name||ME.email||'',at:new Date().toISOString()};else delete pay[k];
+      if(ded.length||skip.length)pay[k]={ded,skip,emp:tkEmpId(p.e),by:MEID,byName:ME.name||ME.email||'',at:new Date().toISOString()};else delete pay[k];
       await save('timekeep',{...doc,pay});toast(`Saved. ${fullName(p.e)}'s net pay is recomputed.`);
     }});
 }
@@ -5202,6 +5304,7 @@ const ACT={
   'view-app':(el,id)=>viewApplicant(id),
   'app-sync':el=>syncJotform(el),
   'tk-upload':()=>tkUpload(),
+  'tk-upload-ho':()=>tkUploadHO(),
   'tk-view':(el,id)=>tkView(id),
   'tk-del':(el,id)=>tkDel(id),
   'tk-fix':(el,id,k)=>tkFix(id,k),
