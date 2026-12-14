@@ -766,7 +766,7 @@ function applyAccessCss(){
   st.textContent=hide.length?hide.map(a=>`[data-act="${a}"]`).join(',')+'{display:none!important}':'';
 }
 const LS='manpower-hris-v1';
-const UI={app:{tab:'New',q:'',pos:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
+const UI={app:{tab:'New',q:'',pos:'',lbl:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
 
 function persistLocal(){try{localStorage.setItem(LS,JSON.stringify({...S,attset:ATTSET}))}catch(e){}}
 async function save(col,obj){
@@ -4909,11 +4909,16 @@ const appDate=a=>jfDay(a.jotform&&a.jotform.createdAt)||(a.form&&a.form.dateAppl
 const appBl=a=>{const f=a.form||{};return blocklistMatch(f.firstName,f.lastName,f.birthDate)};
 const titleCase=s=>String(s||'').trim().toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
 const APP_MAX=200;
+// Labels from the applicants' Google Sheet (column A dropdown), synced every 5 minutes by the sheet's Apps Script
+// (supabase/google-apps-script/applicant-labels.gs → hris_sheet_labels). HR changes them in the sheet, not here.
+let APPLBL={options:[]};
+const appLabels=()=>{const o=(APPLBL.options||[]).map(String).filter(Boolean),u=[...new Set(S.applicants.map(a=>a.sheetLabel).filter(Boolean))];return o.concat(u.filter(x=>!o.includes(x)))};
+const appLblChip=a=>a.sheetLabel?`<span class="chip info" title="Label from the Google Sheet">${ic('memo')}${esc(a.sheetLabel)}</span>`:'';
 
 VIEWS.applicants=function(){
   const f=UI.app;const q=f.q.trim().toLowerCase();
   const cnt=s=>s==='All'?S.applicants.length:S.applicants.filter(a=>appStatus(a)===s).length;
-  let list=S.applicants.filter(a=>(f.tab==='All'||appStatus(a)===f.tab)&&(!f.pos||titleCase(a.form&&a.form.position)===f.pos));
+  let list=S.applicants.filter(a=>(f.tab==='All'||appStatus(a)===f.tab)&&(!f.pos||titleCase(a.form&&a.form.position)===f.pos)&&(!f.lbl||(f.lbl==='(none)'?!a.sheetLabel:a.sheetLabel===f.lbl)));
   if(q)list=list.filter(a=>{const x=a.form||{};return[appName(a),x.position,x.mobile,x.email,x.presentAddress,a.notes].join(' ').toLowerCase().includes(q)});
   list.sort((a,b)=>appDate(b)<appDate(a)?-1:appDate(b)>appDate(a)?1:0);
   const poss=[...new Set(S.applicants.map(a=>titleCase(a.form&&a.form.position)).filter(Boolean))].sort();
@@ -4924,7 +4929,8 @@ VIEWS.applicants=function(){
   h+=fbtnsHtml('app','Show applicants',['All'].concat(APP_STATUS).map(s=>[s,cnt(s),...APP_LOOK[s]]),f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 12px">
     ${searchBox('f-app-q','app.q',f.q,'Search name, position, mobile, email, address')}
-    <label class="sr" for="f-app-pos">Position applied for</label><select id="f-app-pos" data-filter="app.pos" style="flex:1 1 220px;max-width:320px"><option value="">All positions</option>${poss.map(p=>`<option ${p===f.pos?'selected':''}>${esc(p)}</option>`).join('')}</select></div>`;
+    <label class="sr" for="f-app-pos">Position applied for</label><select id="f-app-pos" data-filter="app.pos" style="flex:1 1 220px;max-width:320px"><option value="">All positions</option>${poss.map(p=>`<option ${p===f.pos?'selected':''}>${esc(p)}</option>`).join('')}</select>
+    ${appLabels().length?`<label class="sr" for="f-app-lbl">Label from the Google Sheet</label><select id="f-app-lbl" data-filter="app.lbl" style="flex:1 1 180px;max-width:260px"><option value="">All labels</option>${appLabels().map(l=>`<option value="${esc(l)}" ${l===f.lbl?'selected':''}>${esc(l)} (${S.applicants.filter(a=>a.sheetLabel===l).length})</option>`).join('')}<option value="(none)" ${f.lbl==='(none)'?'selected':''}>No label</option></select>`:''}</div>`;
   if(!list.length)h+=S.applicants.length?emptyBlock('No matching applicants','Try another tab, search or position.'):emptyBlock('No applicants yet','Job applications from Jotform will appear here.');
   else h+=`<div class="tw"><table class="tbl" style="min-width:980px"><thead><tr><th>Date Applied</th><th>Name</th><th>Position</th><th>Contact</th><th>Address</th><th>Status</th></tr></thead><tbody>
     ${list.slice(0,APP_MAX).map(a=>{const x=a.form||{};const bl=appBl(a);return`<tr class="click" data-act="view-app" data-id="${esc(a.id)}" tabindex="0"><td class="num" style="white-space:nowrap">${fmt(appDate(a))}</td>
@@ -4932,7 +4938,7 @@ VIEWS.applicants=function(){
       <td style="max-width:220px"><div>${esc(x.position||'—')}</div>${x.desiredSalary?`<div class="sub">Expects ₱${esc(amt(x.desiredSalary))}</div>`:''}</td>
       <td><div class="num">${esc(x.mobile||'—')}</div><div class="sub" style="overflow-wrap:anywhere">${esc(x.email||'')}</div></td>
       <td style="max-width:260px"><div class="sub" style="overflow-wrap:anywhere">${esc(x.presentAddress||'—')}</div></td>
-      <td>${appChip(a)}${a.hiredEmployeeId&&EMP[a.hiredEmployeeId]?`<div class="sub">${esc(EMP[a.hiredEmployeeId].empNo)}</div>`:''}</td></tr>`}).join('')}
+      <td>${appChip(a)}${appLblChip(a)?`<div style="margin-top:4px">${appLblChip(a)}</div>`:''}${a.hiredEmployeeId&&EMP[a.hiredEmployeeId]?`<div class="sub">${esc(EMP[a.hiredEmployeeId].empNo)}</div>`:''}</td></tr>`}).join('')}
   </tbody></table></div>${list.length>APP_MAX?`<p class="help" style="margin:12px 0 0;color:var(--muted)">Showing the ${APP_MAX} most recent of ${list.length}. Search or pick a position to narrow the list.</p>`:''}`;
   return h+'</section>';
 };
@@ -5024,7 +5030,7 @@ function viewApplicant(id){
   const hired=a.hiredEmployeeId&&EMP[a.hiredEmployeeId];
   const sid=a.jotform&&a.jotform.submissionId;
   openModal({title:`${esc(appName(a))} · Applicant`,wide:1,
-    body:`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${appChip(a)}<span class="chip">${ic('cal')}Applied ${fmt(appDate(a))}</span>${sid?`<a class="link" href="https://www.jotform.com/inbox/261088132496057/${esc(sid)}" target="_blank" rel="noopener">${ic('ext')}Open in Jotform</a>`:''}</div>
+    body:`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${appChip(a)}${appLblChip(a)}<span class="chip">${ic('cal')}Applied ${fmt(appDate(a))}</span>${sid?`<a class="link" href="https://www.jotform.com/inbox/261088132496057/${esc(sid)}" target="_blank" rel="noopener">${ic('ext')}Open in Jotform</a>`:''}</div>
     ${bl?`<div class="banner st-bl">${ic('alert')}<span class="grow"><b>Possible blocklisted person.</b> Same name${bl.birthDate?' and birth date':''} as ${esc(fullName(bl))} (${esc(bl.empNo)}), blocklisted for ${esc(bl.blocklistReason||'an unrecorded reason')}. <b>Check before hiring.</b></span></div>`:''}
     ${hired?`<div class="silline">${ic('check')}<span>Hired as <b>${esc(hired.empNo)}</b>. <button type="button" class="link" data-act="open-emp" data-id="${hired.id}" style="padding:0 4px">Open 201 file</button></span></div>`:''}
     <fieldset data-write><legend>HR decision</legend><div class="fg">
@@ -5244,6 +5250,7 @@ async function init(){
     DB=db;MODE='db';const got=new Set();
     $('#syncdot').classList.add('live');$('#synctext').textContent='Records are saved and shared with your HR team.';
     db.doc('config/attendance').onSnapshot(s=>{const d=s.exists?s.data():null;ATTSET={...ATT_DEF,...(d||{})};if(MODE==='db')refresh()},()=>{});
+    db.doc('config/applabels').onSnapshot(s=>{APPLBL=(s.exists&&s.data())||{options:[]};if(MODE==='db'&&route==='applicants')refresh()},()=>{});
     db.doc('config/app').onSnapshot(s=>{const was=DEMO;DEMO=!!(s.exists&&s.data()&&s.data().demo);const bar=$('#demobar');bar.hidden=!DEMO;
       if(DEMO)bar.innerHTML=`${ic('info')}<span><b>Demo system.</b> Every employee, client record, ID, bank number and document here is fictional sample data for review only.${document.body.classList.contains('ro')?' You are viewing it read-only.':''}</span>`;
       if(was!==DEMO&&MODE==='db')refresh()},()=>{});
