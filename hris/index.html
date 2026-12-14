@@ -1660,7 +1660,7 @@ function tkRowell(e,ts,d,type,hr,setLen){
    schedule = the 201 shift start – shift end; no grace period (late from the first minute); a 9-hour duty has a 1-hour
    break, an 8-hour duty 30 minutes (8 paid hours either way); break minutes over that are overbreak. Undertime = time out
    before the schedule end. OT only on a date with an APPROVED overtime request in the HRIS, counted from the actual time
-   out (time out − schedule end, every minute, no blocks; the hours on the request are not used). Sunday is the rest day. */
+   out (time out − schedule end, in whole 30-minute blocks; the hours on the request are not used). Sunday is the rest day. */
 const tkHoAp=(e,d)=>S.overtime.some(o=>o.employeeId===e.id&&o.date===d&&o.status==='Approved');
 function tkHeadOffice(e,ts,d,type,hr){
   let m=ts.map(tkMins);
@@ -1676,10 +1676,11 @@ function tkHeadOffice(e,ts,d,type,hr){
   let left=allow;const breaks=[];
   for(let k=1;k+1<n;k+=2){const a=m[k],b=m[k+1],dur=b-a,al=Math.min(dur,left);left-=al;breaks.push({a,b,dur,allow:al,ob:dur-al,ot:a>=end})}
   const ob=breaks.reduce((t,x)=>t+x.ob,0);
-  const otRaw=out==null?0:Math.max(0,out-end),ap=!!d&&tkHoAp(e,d),ot=ap?otRaw:0;
-  const nd=out==null?0:tkNight(start,Math.min(out,end)),ndot=ot?tkNight(end,out):0;
+  // OT in whole 30-minute blocks, rounded down (user, 2026-12-14: 5:10 PM on an 8–4 schedule = 1 hr)
+  const otRaw=out==null?0:Math.max(0,out-end),ap=!!d&&tkHoAp(e,d),ot=ap?otBlock(otRaw):0;
+  const nd=out==null?0:tkNight(start,Math.min(out,end)),ndot=ot?Math.min(ot,otBlock(tkNight(end,out))):0;
   const reg=out==null?null:Math.max(0,480-late-ut-ob);
-  return{...base,sched:`${tkFt(start)} – ${tkFt(end)}`,start,len,meal:allow,late,ut,breaks,ob,reg,ot,otBlk:ot,otRaw,nd,ndot,odd,otNoAp:!ap&&otRaw>0?otRaw:0};
+  return{...base,sched:`${tkFt(start)} – ${tkFt(end)}`,start,len,meal:allow,late,ut,breaks,ob,reg,ot,otBlk:ot,otRaw,nd,ndot,odd,otNoAp:!ap?otBlock(otRaw):0};
 }
 const TK_RULES=[{name:'Rowell',test:c=>/^rowell/i.test(c||''),day:tkRowell},{name:'Head Office',test:c=>/^head office$/i.test(String(c||'').trim()),day:tkHeadOffice}];
 const tkRule=e=>e&&TK_RULES.find(r=>r.test(e.client))||null;
@@ -2254,7 +2255,7 @@ VIEWS.payrun=function(){
       <li>OT 125% of the hourly rate (130% of the day rate on a rest day or holiday), in the 30-minute blocks from Time Keep. ND +10% (10 PM – 6 AM). NDOT +10% of the OT rate.</li>
       <li>Paid leave = approved leave taken from SIL / leave credits. Days with a <b>missing log</b> are not paid until fixed in Time Keep.</li>
       <li>Pag-IBIG: ₱200 every cut-off. HMO: ₱298 a month, ₱149 each cut-off. PhilHealth: 5% of the month's gross pay, 2.5% from the employee and 2.5% from the employer (shown in the Excel register). The employee pays a fixed ₱250 in the 1st cut-off and the rest in the cut-off paid on the 30th. SSS: employee share from the latest SSS table (Circular 2024-006, in force since January 2025 and still for 2026: 5% of the MSC, ₱250 – ₱1,750 a month) on the month's actual gross pay. The 1st cut-off deducts the share for its own gross; the cut-off paid on the 30th deducts the share for the month's gross (both cut-offs) less what the 1st deducted. Withholding tax: BIR ${PR_KIND[sp.kind==='weekly'?'weekly':'semi']} table.</li>
-      <li><b>Head Office</b> (own time keep rules): daily rate ₱645 for everyone for now. No grace period. 9-hour duty = 1-hour break, 8-hour duty = 30-minute break; more than that is overbreak. OT only on days with an <b>approved overtime request</b> in the HRIS, from the actual time out (every minute, not in 30-minute blocks).</li>
+      <li><b>Head Office</b> (own time keep rules): daily rate ₱645 for everyone for now. No grace period. 9-hour duty = 1-hour break, 8-hour duty = 30-minute break; more than that is overbreak. OT only on days with an <b>approved overtime request</b> in the HRIS, from the actual time out, in whole 30-minute blocks.</li>
       <li>Holidays: the national regular holidays and special non-working days proclaimed for the year, plus any holiday memo (Company Communications). The 201 allowance is not included.</li></ul></details></section>`;
   const all=prFiltered(doc),clients=[...new Set(prRows(doc).map(p=>p.e.client))].sort();
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px;flex-wrap:wrap">
