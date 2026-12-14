@@ -766,7 +766,7 @@ function applyAccessCss(){
   st.textContent=hide.length?hide.map(a=>`[data-act="${a}"]`).join(',')+'{display:none!important}':'';
 }
 const LS='manpower-hris-v1';
-const UI={app:{tab:'New',q:'',pos:'',lbl:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
+const UI={app:{tab:'New',q:'',pos:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
 
 function persistLocal(){try{localStorage.setItem(LS,JSON.stringify({...S,attset:ATTSET}))}catch(e){}}
 async function save(col,obj){
@@ -4917,8 +4917,10 @@ const appLblChip=a=>a.sheetLabel?`<span class="chip info" title="Label from the 
 
 VIEWS.applicants=function(){
   const f=UI.app;const q=f.q.trim().toLowerCase();
-  const cnt=s=>s==='All'?S.applicants.length:S.applicants.filter(a=>appStatus(a)===s).length;
-  let list=S.applicants.filter(a=>(f.tab==='All'||appStatus(a)===f.tab)&&(!f.pos||titleCase(a.form&&a.form.position)===f.pos)&&(!f.lbl||(f.lbl==='(none)'?!a.sheetLabel:a.sheetLabel===f.lbl)));
+  // the Google Sheet labels are buttons in the same row as the statuses (user, 2026-12-14): tab 'lbl:<label>'
+  const inTab=(a,t)=>t==='All'||(t.startsWith('lbl:')?a.sheetLabel===t.slice(4):appStatus(a)===t);
+  const cnt=s=>S.applicants.filter(a=>inTab(a,s)).length;
+  let list=S.applicants.filter(a=>inTab(a,f.tab)&&(!f.pos||titleCase(a.form&&a.form.position)===f.pos));
   if(q)list=list.filter(a=>{const x=a.form||{};return[appName(a),x.position,x.mobile,x.email,x.presentAddress,a.notes].join(' ').toLowerCase().includes(q)});
   list.sort((a,b)=>appDate(b)<appDate(a)?-1:appDate(b)>appDate(a)?1:0);
   const poss=[...new Set(S.applicants.map(a=>titleCase(a.form&&a.form.position)).filter(Boolean))].sort();
@@ -4926,11 +4928,10 @@ VIEWS.applicants=function(){
   let h=ph('Applicants',`${S.applicants.length} job application${S.applicants.length===1?'':'s'} from the GBMA Online Job Application Form on Jotform. New applications appear here automatically within 5 minutes.`,
     canSync?`<button class="btn ghost" data-act="app-sync" data-write>${ic('refresh')}REFRESH</button>`:'');
   const APP_LOOK={All:['users',''],New:['plus',''],Shortlisted:['award',''],'For interview':['cal','warn'],Hired:['check','ok'],'Not hired':['x','bad'],Blocklisted:['alert','bad']};
-  h+=fbtnsHtml('app','Show applicants',['All'].concat(APP_STATUS).map(s=>[s,cnt(s),...APP_LOOK[s]]),f.tab);
+  h+=fbtnsHtml('app','Show applicants',['All'].concat(APP_STATUS).map(s=>[s,cnt(s),...APP_LOOK[s]]).concat(appLabels().map(l=>[esc('lbl:'+l),cnt('lbl:'+l),'memo','info',esc(l)])),esc(f.tab));
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 12px">
     ${searchBox('f-app-q','app.q',f.q,'Search name, position, mobile, email, address')}
-    <label class="sr" for="f-app-pos">Position applied for</label><select id="f-app-pos" data-filter="app.pos" style="flex:1 1 220px;max-width:320px"><option value="">All positions</option>${poss.map(p=>`<option ${p===f.pos?'selected':''}>${esc(p)}</option>`).join('')}</select>
-    ${appLabels().length?`<label class="sr" for="f-app-lbl">Label from the Google Sheet</label><select id="f-app-lbl" data-filter="app.lbl" style="flex:1 1 180px;max-width:260px"><option value="">All labels</option>${appLabels().map(l=>`<option value="${esc(l)}" ${l===f.lbl?'selected':''}>${esc(l)} (${S.applicants.filter(a=>a.sheetLabel===l).length})</option>`).join('')}<option value="(none)" ${f.lbl==='(none)'?'selected':''}>No label</option></select>`:''}</div>`;
+    <label class="sr" for="f-app-pos">Position applied for</label><select id="f-app-pos" data-filter="app.pos" style="flex:1 1 220px;max-width:320px"><option value="">All positions</option>${poss.map(p=>`<option ${p===f.pos?'selected':''}>${esc(p)}</option>`).join('')}</select></div>`;
   if(!list.length)h+=S.applicants.length?emptyBlock('No matching applicants','Try another tab, search or position.'):emptyBlock('No applicants yet','Job applications from Jotform will appear here.');
   else h+=`<div class="tw"><table class="tbl" style="min-width:980px"><thead><tr><th>Date Applied</th><th>Name</th><th>Position</th><th>Contact</th><th>Address</th><th>Status</th></tr></thead><tbody>
     ${list.slice(0,APP_MAX).map(a=>{const x=a.form||{};const bl=appBl(a);return`<tr class="click" data-act="view-app" data-id="${esc(a.id)}" tabindex="0"><td class="num" style="white-space:nowrap">${fmt(appDate(a))}</td>
