@@ -905,7 +905,7 @@ const ROUTES={
   cmemos:{t:'Company Communications',nav:'Inter-office Memo',icon:'send'},
   grievances:{t:'DA & Grievances',nav:'Grievances',icon:'users'},
   timekeep:{t:'Payroll',nav:'Time Keep',icon:'clock'},
-  payrun:{t:'Payroll',nav:'Payroll (Rowell)',icon:'wallet'},
+  payrun:{t:'Payroll',nav:'Payroll',icon:'wallet'},
   settings:{t:'Settings',nav:'Settings',icon:'gear'}
 };
 let route=(location.hash||'').slice(1);if(!ROUTES[route])route='dashboard';
@@ -1656,7 +1656,32 @@ function tkRowell(e,ts,d,type,hr,setLen){
   const ndot=out==null?0:Math.min(ot,otBlock(tkNight(oA,oB)));
   return{sched:`${tkFt(start)} – ${tkFt(end)}`,start,len,setLen:!!setLen,meal,late,ut,breaks,ob,reg,ot:otNet,otBlk:ot,lateOff,otRaw,nd,ndot,odd,lone,noIn,noOut};
 }
-const TK_RULES=[{name:'Rowell',test:c=>/^rowell/i.test(c||''),day:tkRowell}];
+/* ---- Head Office time keep (user, 2026-12-14). NOT the Rowell rules: ----
+   schedule = the 201 shift start – shift end; no grace period (late from the first minute); a 9-hour duty has a 1-hour
+   break, an 8-hour duty 30 minutes (8 paid hours either way); break minutes over that are overbreak. Undertime = time out
+   before the schedule end. OT only on a date with an APPROVED overtime request in the HRIS, counted from the actual time
+   out (time out − schedule end, every minute, no blocks; the hours on the request are not used). Sunday is the rest day. */
+const tkHoAp=(e,d)=>S.overtime.some(o=>o.employeeId===e.id&&o.date===d&&o.status==='Approved');
+function tkHeadOffice(e,ts,d,type,hr){
+  let m=ts.map(tkMins);
+  // the time in or time out tapped twice within 2 minutes counts once (first tap in, last tap out)
+  if(m.length>=3&&m[1]-m[0]<=2)m=[m[0],...m.slice(2)];if(m.length>=3&&m[m.length-1]-m[m.length-2]<=2)m=[...m.slice(0,-2),m[m.length-1]];
+  const n=m.length,odd=n%2===1,inn=m[0],out=odd?null:m[n-1];
+  const base={setLen:false,lone:null,noIn:false,noOut:false,lateOff:0,ho:true,breaks:[],late:0,ut:0,ob:0,ot:0,otBlk:0,otRaw:0,nd:0,ndot:0};
+  if(!e.shiftStart||!e.shiftEnd)return{...base,sched:'No schedule in 201',start:null,len:0,meal:0,reg:null,odd:true,noSched:true};
+  const start=tkMins(e.shiftStart);let len=tkMins(e.shiftEnd)-start;if(len<=0)len+=1440;
+  const end=start+len,allow=len>=540?60:30;
+  const late=Math.max(0,inn-start),ut=out==null?0:Math.max(0,end-out);
+  // breaks share the allowance in order (1 hr or 30 min in all); what is over it is overbreak
+  let left=allow;const breaks=[];
+  for(let k=1;k+1<n;k+=2){const a=m[k],b=m[k+1],dur=b-a,al=Math.min(dur,left);left-=al;breaks.push({a,b,dur,allow:al,ob:dur-al,ot:a>=end})}
+  const ob=breaks.reduce((t,x)=>t+x.ob,0);
+  const otRaw=out==null?0:Math.max(0,out-end),ap=!!d&&tkHoAp(e,d),ot=ap?otRaw:0;
+  const nd=out==null?0:tkNight(start,Math.min(out,end)),ndot=ot?tkNight(end,out):0;
+  const reg=out==null?null:Math.max(0,480-late-ut-ob);
+  return{...base,sched:`${tkFt(start)} – ${tkFt(end)}`,start,len,meal:allow,late,ut,breaks,ob,reg,ot,otBlk:ot,otRaw,nd,ndot,odd,otNoAp:!ap&&otRaw>0?otRaw:0};
+}
+const TK_RULES=[{name:'Rowell',test:c=>/^rowell/i.test(c||''),day:tkRowell},{name:'Head Office',test:c=>/^head office$/i.test(String(c||'').trim()),day:tkHeadOffice}];
 const tkRule=e=>e&&TK_RULES.find(r=>r.test(e.client))||null;
 // 201 files by Biometric ID no. (the AC-No. in the biometrics file)
 function tkIndex(list){const m={};list.forEach(e=>{if(e.biometricId)m[tkKey(e.biometricId)]=e});return m}
@@ -1700,8 +1725,8 @@ const tkDayOf=doc=>{const d=UI.tk.day;return d&&d>=doc.from&&d<=doc.to?d:doc.fro
 const tkCarryTxt=(r,d,doc)=>`Logs ${r.carry.map(tkT).join(', ')} are the end of the ${d>doc.from?fmtS(addDays(d,-1))+' night shift':'night shift before this cut-off'}`;
 function tkDayCells(r){
   if(!r.log)return r.rest?{inn:'REST DAY',out:'REST DAY',cls:''}:r.nw?{inn:'NO WORK',out:'NO WORK',cls:''}:r.hol&&!r.leave?{inn:r.hol==='rh'?'LEGAL HOL':'SPECIAL HOL',out:'UNWORKED',cls:'info'}:r.leave?{inn:'LEAVE',out:'LEAVE',cls:'info'}:{inn:'ABSENT',out:'ABSENT',cls:'bad'};
-  const t=r.log.t,c=r.c,odd=c?c.odd:t.length%2;
-  return{inn:c&&c.noIn?'':tkT(t[0]),out:odd?'':tkT(t[t.length-1]),late:c?c.late:0,reg:c?c.reg:null,ot:c?c.ot:0,nd:c?c.nd:0,ndot:c?c.ndot:0,c,odd};
+  const t=r.log.t,c=r.c,odd=c?c.odd&&!c.noSched:t.length%2;
+  return{inn:c&&c.noIn?'':tkT(t[0]),out:odd||c&&c.noSched?'':tkT(t[t.length-1]),late:c?c.late:0,reg:c?c.reg:null,ot:c?c.ot:0,nd:c?c.nd:0,ndot:c?c.ndot:0,c,odd};
 }
 function tkDayView(doc){
   const f=UI.tk,d=tkDayOf(doc),all=tkDayFiltered(doc,d),rows=all.filter(tkdTest[f.dtab]||tkdTest.All);
@@ -1722,7 +1747,7 @@ function tkDayView(doc){
   ${rows.map(r=>{const x=tkDayCells(r),c=x.c;
     const hrc=r.log&&r.log.hr?`<span class="chip info" title="${esc((r.log.hr.byName?'By '+r.log.hr.byName+', ':'')+fmtTs(r.log.hr.at))}">${tkHrTxt(r.log.hr)}</span>`:'';
     const fixb=r.e&&(r.log||!r.rest&&!r.nw&&!r.leave)?`<button type="button" class="btn ghost sm" data-act="tk-fix" data-id="${esc(r.k)}" data-k="${d}" data-write>${ic('edit')}${r.log?'Edit logs':'Enter logs'}</button>`:'';
-    const rem=[hrc,r.carry?`<span class="chip info">${esc(tkCarryTxt(r,d,doc))}</span>`:'',!r.e?'<span class="chip bad">Not in 201 files</span>':'',x.odd?`<span class="chip warn">Missing log${(c&&c.noIn?' (no time in)':c&&c.noOut?' (no time out)':'')}</span>`:'',c&&c.lone!=null?`<span class="chip">One tap only at ${tkFt(c.lone)}</span>`:'',c&&c.ut?`<span class="chip warn">Undertime ${c.ut}m</span>`:'',c&&c.ob?`<span class="chip bad">Overbreak ${c.ob}m</span>`:'',r.log&&!r.rule&&r.e?'<span class="chip">No time keep rules for this site yet</span>':''].join('');
+    const rem=[hrc,r.carry?`<span class="chip info">${esc(tkCarryTxt(r,d,doc))}</span>`:'',!r.e?'<span class="chip bad">Not in 201 files</span>':'',x.odd?`<span class="chip warn">Missing log${(c&&c.noIn?' (no time in)':c&&c.noOut?' (no time out)':'')}</span>`:'',c&&c.lone!=null?`<span class="chip">One tap only at ${tkFt(c.lone)}</span>`:'',c&&c.ut?`<span class="chip warn">Undertime ${c.ut}m</span>`:'',c&&c.ob?`<span class="chip bad">Overbreak ${c.ob}m</span>`:'',c&&c.noSched?'<span class="chip bad">No schedule in 201 file</span>':'',c&&c.otNoAp?`<span class="chip warn" title="Head Office: OT counts only with an approved overtime request in the HRIS">OT ${tkHd(c.otNoAp)} h not approved</span>`:'',r.log&&!r.rule&&r.e?'<span class="chip">No time keep rules for this site yet</span>':''].join('');
     return`<tr ${r.log?`class="click" data-act="tk-view" data-id="${esc(r.k)}" tabindex="0"`:''}><td><div class="nm">${r.e?esc(fullName(r.e)):esc(r.name||'Unknown name')}</div><div class="sub">${r.e?esc(r.e.client||''):'Name from the biometrics file'}${r.log&&TK_TYPES[r.log.type]?` · <b>${TK_TYPES[r.log.type].name} shift</b>${r.log.set?' (roster)':''}`:''}</div></td><td class="num">${esc(r.emp)}</td>
       ${r.log?cell(x.inn||'<span class="att-muted">—</span>')+cell(x.out||'<span class="att-muted">—</span>')+cell(x.late||'',x.late?'att-warn':'')+cell(x.reg==null?'':`<b>${tkNum(x.reg)}</b>`)+cell(tkNum(x.ot))+cell(tkNum(x.nd))+cell(tkNum(x.ndot))
         :cell(`<b class="tk-${x.cls}">${x.inn}</b>`)+cell(`<b class="tk-${x.cls}">${x.out}</b>`)+cell('')+cell('')+cell('')+cell('')+cell('')}
@@ -1766,7 +1791,7 @@ VIEWS.timekeep=function(){
   const clients=[...new Set(CLIENTS.concat(S.employees.map(e=>e.client).filter(Boolean)))];
   h+=`<section class="card" style="margin-bottom:14px"><div class="toolbar" style="margin:0;flex-wrap:wrap;align-items:center">
     <label for="f-tk-id" style="font-weight:700">Biometrics file</label>
-    <select id="f-tk-id" data-filter="tk.id" style="flex:1 1 320px;max-width:560px">${L.map(x=>`<option value="${x.id}" ${x.id===doc.id?'selected':''}>${esc(fmtS(x.from))} – ${esc(fmt(x.to))} · ${esc(x.fileName||'file')}${x.note?' · '+esc(x.note):''}</option>`).join('')}</select>
+    <select id="f-tk-id" data-filter="tk.id" style="flex:1 1 320px;max-width:560px">${L.map(x=>`<option value="${x.id}" ${x.id===doc.id?'selected':''}>${esc(tkDocClient(x)||'?')} · ${esc(fmtS(x.from))} – ${esc(fmt(x.to))} · ${esc(x.fileName||'file')}${x.note?' · '+esc(x.note):''}</option>`).join('')}</select>
     <button class="btn bad-ghost" data-act="tk-del" data-id="${doc.id}" data-write>${ic('trash')}Delete this upload</button></div>
     <p class="help" style="margin:8px 0 0">Uploaded ${esc(fmtTs(doc.createdAt))}${doc.byName?' by '+esc(doc.byName):''} · ${fmt(doc.from)} – ${fmt(doc.to)} · ${(doc.rows||[]).length} employee-day${(doc.rows||[]).length===1?'':'s'} of time logs${doc.bad?` · ${doc.bad} line${doc.bad===1?'':'s'} without a readable date or time skipped`:''}</p>
     <div class="fbtns" role="group" aria-label="View" style="margin:12px 0 0"><button class="fbtn" data-act="fset" data-id="tk.mode" data-k="day" aria-pressed="${f.mode!=='emp'&&f.mode!=='roster'}">${ic('cal')}<span>Per day</span></button><button class="fbtn" data-act="fset" data-id="tk.mode" data-k="emp" aria-pressed="${f.mode==='emp'}">${ic('users')}<span>Cut-off total per employee</span></button><button class="fbtn" data-act="fset" data-id="tk.mode" data-k="roster" aria-pressed="${f.mode==='roster'}">${ic('clock')}<span>Shift roster</span></button></div></section>`;
@@ -1800,23 +1825,27 @@ function tkView(k){
 function tkRuleTable(r,wd){
   const brk=b=>b.lone?`<span title="Only one tap was logged for this break; it counts as the allowed ${b.allow} min">${tkFt(b.a)} <span class="att-muted">(one tap only, ${b.allow}m allowed)</span></span>`:`<span class="${b.ob?'att-bad':''}" title="Allowed ${b.allow} min">${tkFt(b.a)} – ${tkFt(b.b)} <b>${b.dur}m</b>${b.ob?` (+${b.ob} over)`:''}</span>`;
   return`<div class="tw" style="margin:0"><table class="tbl" style="min-width:1200px"><thead><tr><th>Date</th><th>Schedule</th><th>Time In</th><th>Breaks (out – in)</th><th>Time Out</th><th class="r">Late</th><th class="r">Undertime</th><th class="r">Overbreak</th><th class="r">Regular</th><th class="r">OT</th><th class="r">ND</th><th class="r">NDOT</th><th>Note</th></tr></thead><tbody>
-  ${r.days.map((x,i)=>{const c=r.calc[i];return`<tr><td class="num" style="white-space:nowrap"><b>${wd(x.d)}</b> ${fmtS(x.d)}</td><td class="num" style="white-space:nowrap">${c.sched}<div class="sub">${c.start===840?'2-10, breaks 15 / 30':c.start===120?'2 AM – 10 AM, breaks 15 / 30':c.start===1320?'10 PM – 6 AM, breaks 15 / 30':c.start===600?'10 AM – 6 PM, breaks 15 / 30':c.len>=540?'6-3, breaks 15 / 1 hr':'6-2, breaks 15 / 30'}${c.setLen?' · set by HR':''}</div></td>
+  ${r.days.map((x,i)=>{const c=r.calc[i];return`<tr><td class="num" style="white-space:nowrap"><b>${wd(x.d)}</b> ${fmtS(x.d)}</td><td class="num" style="white-space:nowrap">${c.sched}<div class="sub">${c.ho?(c.noSched?'Put the schedule in the 201 file':`${c.len/60} hrs duty, break ${c.meal===60?'1 hr':'30 min'}`):c.start===840?'2-10, breaks 15 / 30':c.start===120?'2 AM – 10 AM, breaks 15 / 30':c.start===1320?'10 PM – 6 AM, breaks 15 / 30':c.start===600?'10 AM – 6 PM, breaks 15 / 30':c.len>=540?'6-3, breaks 15 / 1 hr':'6-2, breaks 15 / 30'}${c.setLen?' · set by HR':''}</div></td>
     <td class="num">${c.noIn?'<span class="att-muted">—</span>':tkT(x.t[0])}</td><td class="num" style="white-space:normal;min-width:200px">${c.breaks.length?c.breaks.map(brk).join('<br>'):'<span class="att-muted">No break logs</span>'}</td>
     <td class="num">${c.odd?'<span class="att-muted">—</span>':tkT(x.t[x.t.length-1])}</td>
     <td class="r num ${c.late?'att-warn':''}">${tkH(c.late)}</td><td class="r num ${c.ut?'att-warn':''}">${tkH(c.ut)}</td><td class="r num ${c.ob?'att-bad':''}">${tkH(c.ob)}</td>
     <td class="r num"><b>${c.reg==null?'—':tkHd(c.reg)}</b></td><td class="r num">${tkHd(c.ot)}${c.lateOff?`<div class="sub" title="Late and overbreak are taken off the OT">${tkHd(c.otBlk)} less ${tkHd(c.lateOff)} late/OB</div>`:''}</td><td class="r num">${tkHd(c.nd)}</td><td class="r num">${tkHd(c.ndot)}</td>
-    <td>${c.odd?`<span class="chip warn">Missing log${c.noIn?' (no time in)':c.noOut?' (no time out)':''}</span><div class="sub">Logs: ${x.t.map(tkT).join(' · ')}</div>`:''}${x.hr?`<span class="chip info">${tkHrTxt(x.hr)}</span>`:''}${r.e?`<div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn ghost sm" data-act="tk-fix" data-id="${esc(r.k)}" data-k="${x.d}" data-write>Edit logs</button>${tkSchedBtns(r.k,x.d,c)}${tkHolSel(tkCur()||{},r.k,x.d,true)}</div>`:''}</td></tr>`}).join('')}
+    <td>${c.noSched?'<span class="chip bad">No schedule in 201 file</span>':c.odd?`<span class="chip warn">Missing log${c.noIn?' (no time in)':c.noOut?' (no time out)':''}</span><div class="sub">Logs: ${x.t.map(tkT).join(' · ')}</div>`:''}${c.otNoAp?`<span class="chip warn">OT ${tkHd(c.otNoAp)} h not approved</span>`:''}${x.hr?`<span class="chip info">${tkHrTxt(x.hr)}</span>`:''}${r.e?`<div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="btn ghost sm" data-act="tk-fix" data-id="${esc(r.k)}" data-k="${x.d}" data-write>Edit logs</button>${tkSchedBtns(r.k,x.d,c)}${tkHolSel(tkCur()||{},r.k,x.d,true)}</div>`:''}</td></tr>`}).join('')}
   </tbody>${r.s?`<tfoot><tr class="tk-total"><td colspan="5"><b>TOTAL</b></td><td class="r num"><b>${tkH(r.s.late)}</b></td><td class="r num"><b>${tkH(r.s.ut)}</b></td><td class="r num"><b>${tkH(r.s.ob)}</b></td><td class="r num"><b>${tkHd(r.s.reg)}</b></td><td class="r num"><b>${tkHd(r.s.ot)}</b></td><td class="r num"><b>${tkHd(r.s.nd)}</b></td><td class="r num"><b>${tkHd(r.s.ndot)}</b></td><td></td></tr></tfoot>`:''}</table></div>`;
 }
 // Daily uploads (user, 2026-12-10: the supervisor time-keeps every day): a file's dates are split by payroll cut-off
 // (prSpec of the employees' site, Rowell 26–10 / 11–25) and each part is added to the upload already in Time Keep for
 // that cut-off; with none yet, the part becomes a new upload. Logs of the same AC-No. and date are combined (a log
 // already there is not doubled), so the same day can be uploaded again. HR's edits, shifts and day types stay.
+// the site of an upload: the one most of its AC-No. belong to (saved on new uploads as doc.client). Head Office and Rowell
+// files of the same cut-off stay separate uploads (user, 2026-12-14: Head Office has its own time keep).
+function tkRowsClient(rows){const idx=tkIndex(ALL_EMPLOYEES||S.employees),cnt={};rows.forEach(r=>{const e=idx[tkKey(r.emp)];if(e&&e.client)cnt[e.client]=(cnt[e.client]||0)+1});
+  return Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||''}
+const TKCL=new WeakMap(),tkDocClient=doc=>{if(doc.client)return doc.client;if(!TKCL.has(doc))TKCL.set(doc,tkRowsClient(doc.rows||[]));return TKCL.get(doc)};
 function tkPlan(rows){
-  const idx=tkIndex(ALL_EMPLOYEES||S.employees),cnt={};rows.forEach(r=>{const e=idx[tkKey(r.emp)];if(e&&e.client)cnt[e.client]=(cnt[e.client]||0)+1});
-  const client=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||'',sp=prSpec(client),ds=rows.map(r=>r.d).sort();
+  const client=tkRowsClient(rows),sp=prSpec(client),ds=rows.map(r=>r.d).sort();
   return specPeriods(sp,ds[0],ds[ds.length-1]).map(p=>{const part=rows.filter(r=>r.d>=p[0]&&r.d<=p[1]);if(!part.length)return null;
-    const pd=part.map(r=>r.d).sort(),doc=tkSorted().find(x=>x.to&&x.from>=p[0]&&x.to<=p[1])||null;return{p,rows:part,from:pd[0],to:pd[pd.length-1],doc}}).filter(Boolean);
+    const pd=part.map(r=>r.d).sort(),doc=tkSorted().find(x=>x.to&&x.from>=p[0]&&x.to<=p[1]&&tkDocClient(x)===client)||null;return{p,rows:part,from:pd[0],to:pd[pd.length-1],doc,client}}).filter(Boolean);
 }
 function tkMerge(doc,rows,fname){
   const m={};(doc.rows||[]).forEach(r=>{m[tkKey(r.emp)+'|'+r.d]={...r,t:r.t.slice()}});
@@ -1847,12 +1876,12 @@ function tkUpload(){
       if(!parsed){setErr(f.querySelector('#tk-file'),'Choose a biometrics file that can be read.');return false}
       const ds=parsed.rows.map(r=>r.d).sort(),plan=tkPlan(parsed.rows);
       if(fd.get('merge')&&plan.some(x=>x.doc)){let last=null;
-        for(const x of plan){const doc=x.doc?tkMerge(x.doc,x.rows,fname):{id:'tk_'+uid(),fileName:fname,note:String(fd.get('note')||'').trim(),from:x.from,to:x.to,by:MEID,byName:ME.name||ME.email||'',bad:parsed.bad||0,rows:x.rows};
+        for(const x of plan){const doc=x.doc?tkMerge(x.doc,x.rows,fname):{id:'tk_'+uid(),client:x.client,fileName:fname,note:String(fd.get('note')||'').trim(),from:x.from,to:x.to,by:MEID,byName:ME.name||ME.email||'',bad:parsed.bad||0,rows:x.rows};
           if(JSON.stringify(doc).length>8e6){setErr(f.querySelector('#tk-file'),'The cut-off upload would be too large. Untick “Add to the cut-off’s upload” and upload this file on its own.');return false}
           await save('timekeep',doc);last=doc}
         UI.tk.id=last.id;UI.tk.tab='All';UI.tk.day=ds[ds.length-1];
         toast(`Added ${fname} (${fmtS(ds[0])}${ds.length>1&&ds[0]!==ds[ds.length-1]?' – '+fmt(ds[ds.length-1]):''}) to the cut-off upload.`);return}
-      const doc={id:'tk_'+uid(),fileName:fname,note:String(fd.get('note')||'').trim(),from:ds[0],to:ds[ds.length-1],by:MEID,byName:ME.name||ME.email||'',bad:parsed.bad||0,rows:parsed.rows};
+      const doc={id:'tk_'+uid(),client:tkRowsClient(parsed.rows),fileName:fname,note:String(fd.get('note')||'').trim(),from:ds[0],to:ds[ds.length-1],by:MEID,byName:ME.name||ME.email||'',bad:parsed.bad||0,rows:parsed.rows};
       if(JSON.stringify(doc).length>8e6){setErr(f.querySelector('#tk-file'),'This file is too large for one upload. Extract one cut-off at a time and upload it.');return false}
       await save('timekeep',doc);UI.tk.id=doc.id;UI.tk.tab='All';
       toast(`Uploaded ${fname}: ${new Set(parsed.rows.map(r=>tkKey(r.emp))).size} employees, ${fmt(doc.from)} – ${fmt(doc.to)}.`);
@@ -1911,7 +1940,7 @@ const tkHrTxt=f=>Array.isArray(f.logs)?'Logs edited by HR':[f.in?'Time in':'',f.
 // It shows the shift in use; without HR's pick that comes from the logs ("auto"). "Auto" takes HR's pick away.
 const tkSchKey=c=>c.start===840?'mid':c.start===120?'early':c.start===1320?'grave':c.start===600?'ten':(c.start>=1080?'n':'d')+(c.len>=540?540:480);
 function tkSchedBtns(k,d,c){
-  if(!c||!c.len)return'';const on=tkSchKey(c),id=`sch-${esc(k)}-${d}`;
+  if(!c||!c.len||c.ho)return'';const on=tkSchKey(c),id=`sch-${esc(k)}-${d}`;
   return`<span style="display:inline-flex;gap:6px;align-items:center"><label class="sr" for="${id}">Shift on ${fmtS(d)}</label><select id="${id}" data-sched="${esc(k)}|${d}" ${canEdit('payroll')?'':'disabled'} style="min-height:34px;${c.setLen?'font-weight:700':''}">${TK_SCH.map(([v,l])=>`<option value="${v}" ${v===on?'selected':''}>${l}</option>`).join('')}${c.setLen?'<option value="auto">Auto (from the logs)</option>':''}</select><span class="sub">${c.setLen?'set by HR':'auto'}</span></span>`;
 }
 async function tkSched(k,d,v){
@@ -2039,7 +2068,10 @@ async function tkXlsx(){
    gross less late/undertime/overbreak and contributions. The 201 allowance is not part of this payroll (user's choice).
    HR adds other deductions (cash advance, loans, …) and can skip a contribution for one cut-off: saved in the upload as
    doc.pay {"<AC-No.>": {ded:[{label,amount}], skip:['sss','ph','pi','tax','hmo'], byName, at}}. */
-const PR_SITE=c=>/^rowell/i.test(c||'');
+// sites with a payroll: Rowell and Head Office (user, 2026-12-14). Head Office: ₱645 a day for everyone for now
+// (the 201 daily salary is not used for them); deductions and rates the same as Rowell.
+const PR_SITE=c=>/^rowell/i.test(c||'')||/^head office$/i.test(String(c||'').trim());
+const PR_HO_DAILY=645,prDaily=e=>/^head office$/i.test(String(e.client||'').trim())?PR_HO_DAILY:prNum(e.dailySalary);
 const prNum=v=>{const n=parseFloat(unComma(v));return n>0?n:0};
 // national holidays from the proclamations (2026: Proc. 1006 s. 2025; Eid'l Fitr Proc. 1189, Eid'l Adha Proc. 1264).
 // Add the next year here when it is proclaimed; a holiday memo adds local/declared holidays on top of this list.
@@ -2080,7 +2112,7 @@ function prPhMode(e,doc,cache){
   const i=sp.starts.indexOf(+p[0].slice(8,10)),D=i>=0?sp.pays[i]:null,last=D?D>=28:i===sp.starts.length-1;
   if(!last)return{mode:'first'};
   const pr=specPeriods(sp,addDays(p[0],-1),addDays(p[0],-1))[0],key=pr.join('|');
-  if(!(key in cache)){const d1=tkSorted().find(x=>x.id!==doc.id&&x.from===pr[0])||tkSorted().find(x=>x.id!==doc.id&&x.from<=pr[0]&&x.to>=pr[1]);
+  if(!(key in cache)){const same=x=>x.id!==doc.id&&tkDocClient(x)===tkDocClient(doc),d1=tkSorted().find(x=>same(x)&&x.from===pr[0])||tkSorted().find(x=>same(x)&&x.from<=pr[0]&&x.to>=pr[1]);
     cache[key]=d1?Object.fromEntries(prRows(d1).map(q=>[q.k,q])):null}
   return{mode:'rest',prev:cache[key],period:pr};
 }
@@ -2116,7 +2148,7 @@ function prNightTail(doc,g,d,r){
 }
 // one employee's pay for the cut-off; g = {k, e, days:{date: Time Keep day row}}
 function prCalc(doc,g,hol,phm){
-  const e=g.e,daily=prNum(e.dailySalary),hr=daily/8,set=(doc.pay||{})[g.k]||{},skip=set.skip||[];
+  const e=g.e,daily=prDaily(e),hr=daily/8,set=(doc.pay||{})[g.k]||{},skip=set.skip||[];
   const E={};PR_EARN.forEach(([k])=>E[k]={n:0,a:0});const T={};PR_TARD.forEach(([k])=>T[k]={m:0,a:0});
   const st={worked:0,absent:0,miss:0,rest:0,unpaidLeave:0},missDays=[],holDays=[],nightEnd=[];
   // per day type (basic / rest / sh / rh) for the payslip lines: late (late + overbreak) and undertime, ND, NDOT
@@ -2205,14 +2237,14 @@ function prWarn(p){
 }
 VIEWS.payrun=function(){
   const f=UI.pr,L=prDocs(),doc=prCur();
-  let h=groupTabs()+ph('Payroll · Rowell',`Pay for each cut-off, computed from <b>Time Keep</b> (regular hours, late, undertime, overbreak, OT, ND, NDOT) and the <b>daily salary</b> in each 201 file. Fix logs and shifts in Time Keep; the pay here follows.`,
+  let h=groupTabs()+ph('Payroll',`Pay for each cut-off, computed from <b>Time Keep</b> (regular hours, late, undertime, overbreak, OT, ND, NDOT) and the <b>daily salary</b> in each 201 file. Fix logs and shifts in Time Keep; the pay here follows.`,
     doc?`<button class="btn ghost" data-act="pr-xlsx">${ic('download')}Export to Excel</button><button class="btn" data-act="pr-print">${ic('memo')}Print payslips</button>`:'');
-  if(!doc)return h+emptyBlock('No Rowell time logs yet','Upload the Rowell biometrics file in Payroll → Time Keep. The payroll for that cut-off appears here.');
+  if(!doc)return h+emptyBlock('No time logs yet','Upload the Rowell or Head Office biometrics file in Payroll → Time Keep. The payroll for that cut-off appears here.');
   const hol=prDocHol(doc),inCut=Object.keys(hol).filter(d=>d>=doc.from&&d<=doc.to).sort();
-  const sp=prSpec('Rowell'),pay=prPayday('Rowell',doc);
+  const sp=prSpec(tkDocClient(doc)),pay=prPayday(tkDocClient(doc),doc);
   h+=`<section class="card" style="margin-bottom:14px"><div class="toolbar" style="margin:0;flex-wrap:wrap;align-items:center">
     <label for="f-pr-id" style="font-weight:700">Cut-off</label>
-    <select id="f-pr-id" data-filter="tk.id" style="flex:1 1 320px;max-width:560px">${L.map(x=>`<option value="${x.id}" ${x.id===doc.id?'selected':''}>${esc(fmtS(x.from))} – ${esc(fmt(x.to))} · ${esc(x.fileName||'file')}${x.note?' · '+esc(x.note):''}</option>`).join('')}</select></div>
+    <select id="f-pr-id" data-filter="tk.id" style="flex:1 1 320px;max-width:560px">${L.map(x=>`<option value="${x.id}" ${x.id===doc.id?'selected':''}>${esc(tkDocClient(x)||'?')} · ${esc(fmtS(x.from))} – ${esc(fmt(x.to))} · ${esc(x.fileName||'file')}${x.note?' · '+esc(x.note):''}</option>`).join('')}</select></div>
     <div class="dchips" style="margin-top:10px"><span class="chip">${fmt(doc.from)} – ${fmt(doc.to)}</span>${pay?`<span class="chip info">Payday ${fmt(pay)}</span>`:''}<span class="chip">Cut-off: ${esc(specLabel(sp))}</span>
     ${inCut.length?inCut.map(d=>`<span class="chip warn">${ic('cal')}${fmtS(d)} ${hol[d].kind==='rh'?'Regular holiday':'Special holiday'}${hol[d].name?' · '+esc(hol[d].name):''}</span>`).join(''):'<span class="chip">No holiday in this cut-off</span>'}${(n=>n?`<span class="chip info">${n} employee day${n===1?'':'s'} set in Time Keep</span>`:'')(Object.keys(doc.hol||{}).filter(x=>{const d=x.slice(x.lastIndexOf('|')+1);return d>=doc.from&&d<=doc.to}).length)}</div>
     <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">How the pay is computed</summary><ul class="help" style="margin:8px 0 0;padding-left:18px">
@@ -2222,10 +2254,11 @@ VIEWS.payrun=function(){
       <li>OT 125% of the hourly rate (130% of the day rate on a rest day or holiday), in the 30-minute blocks from Time Keep. ND +10% (10 PM – 6 AM). NDOT +10% of the OT rate.</li>
       <li>Paid leave = approved leave taken from SIL / leave credits. Days with a <b>missing log</b> are not paid until fixed in Time Keep.</li>
       <li>Pag-IBIG: ₱200 every cut-off. HMO: ₱298 a month, ₱149 each cut-off. PhilHealth: 5% of the month's gross pay, 2.5% from the employee and 2.5% from the employer (shown in the Excel register). The employee pays a fixed ₱250 in the 1st cut-off and the rest in the cut-off paid on the 30th. SSS: employee share from the latest SSS table (Circular 2024-006, in force since January 2025 and still for 2026: 5% of the MSC, ₱250 – ₱1,750 a month) on the month's actual gross pay. The 1st cut-off deducts the share for its own gross; the cut-off paid on the 30th deducts the share for the month's gross (both cut-offs) less what the 1st deducted. Withholding tax: BIR ${PR_KIND[sp.kind==='weekly'?'weekly':'semi']} table.</li>
+      <li><b>Head Office</b> (own time keep rules): daily rate ₱645 for everyone for now. No grace period. 9-hour duty = 1-hour break, 8-hour duty = 30-minute break; more than that is overbreak. OT only on days with an <b>approved overtime request</b> in the HRIS, from the actual time out (every minute, not in 30-minute blocks).</li>
       <li>Holidays: the national regular holidays and special non-working days proclaimed for the year, plus any holiday memo (Company Communications). The 201 allowance is not included.</li></ul></details></section>`;
   const all=prFiltered(doc),clients=[...new Set(prRows(doc).map(p=>p.e.client))].sort();
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px;flex-wrap:wrap">
-    ${clients.length>1?`<label class="sr" for="f-pr-client">Site</label><select id="f-pr-client" data-filter="pr.client" style="flex:1 1 220px;max-width:320px"><option value="">All Rowell sites</option>${clients.map(c=>`<option value="${esc(c)}" ${c===f.client?'selected':''}>${esc(c)}</option>`).join('')}</select>`:''}
+    ${clients.length>1?`<label class="sr" for="f-pr-client">Site</label><select id="f-pr-client" data-filter="pr.client" style="flex:1 1 220px;max-width:320px"><option value="">All sites</option>${clients.map(c=>`<option value="${esc(c)}" ${c===f.client?'selected':''}>${esc(c)}</option>`).join('')}</select>`:''}
     ${searchBox('f-pr-q','pr.q',f.q,'Search employee, ID no., AC-No.')}</div>`;
   if(!all.length)return h+emptyBlock('No employees here','Try another cut-off or search.')+'</section>';
   const BAS=['basic','rest','sh','rh','rhoff','leave'];
@@ -2345,8 +2378,8 @@ async function prXlsx(){
   let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
   const COLS=['NAME','ID NO.','AC-NO.','SITE','DAILY RATE','DAYS WORKED','BASIC PAY','REST DAY PAY','SPECIAL HOLIDAY PAY','REGULAR HOLIDAY PAY','HOLIDAY PAY (NOT WORKED)','PAID LEAVE','OT HRS','OT PAY','REST DAY OT HRS','REST DAY OT PAY','SPECIAL HOLIDAY OT HRS','SPECIAL HOLIDAY OT PAY','REGULAR HOLIDAY OT HRS','REGULAR HOLIDAY OT PAY','ND HRS','ND PAY','NDOT HRS','NDOT PAY','GROSS PAY','LATE','UNDERTIME','OVERBREAK','SSS','PHILHEALTH','PAG-IBIG','WITHHOLDING TAX','HMO','OTHER DEDUCTIONS','TOTAL DEDUCTIONS','NET PAY','PHILHEALTH (EMPLOYER)','REMARKS'];
   const MONEY=new Set(COLS.map((c,i)=>/RATE|PAY|LATE|UNDERTIME|OVERBREAK|SSS|PHILHEALTH|PAG-IBIG|TAX|HMO|DEDUCTIONS/.test(c)&&!/HRS|DAYS/.test(c)?i:-1));
-  const pay=prPayday('Rowell',doc);
-  const aoa=xlInfo('PAYROLL',[['CLIENT:',UI.pr.client||'Rowell'],['COVERED PERIOD:',`${fmt(doc.from)} – ${fmt(doc.to)}`],['PAYDAY:',pay?fmt(pay):'']]).concat([[`PAYROLL · ${fmt(doc.from).toUpperCase()} – ${fmt(doc.to).toUpperCase()}`],COLS]);const top=aoa.length-1;
+  const pay=prPayday(tkDocClient(doc),doc);
+  const aoa=xlInfo('PAYROLL',[['CLIENT:',UI.pr.client||tkDocClient(doc)||'Rowell'],['COVERED PERIOD:',`${fmt(doc.from)} – ${fmt(doc.to)}`],['PAYDAY:',pay?fmt(pay):'']]).concat([[`PAYROLL · ${fmt(doc.from).toUpperCase()} – ${fmt(doc.to).toUpperCase()}`],COLS]);const top=aoa.length-1;
   const line=p=>[fullName(p.e),p.e.empNo||'',p.e.biometricId||'',p.e.client||'',p.daily,p.st.worked,p.E.basic.a,p.E.rest.a,p.E.sh.a,p.E.rh.a,p.E.rhoff.a,p.E.leave.a,...PR_OTK.flatMap(k=>[r2(p.E[k].n),p.E[k].a]),r2(p.E.nd.n),p.E.nd.a,r2(p.E.ndot.n),p.E.ndot.a,p.gross,p.T.late.a,p.T.ut.a,p.T.ob.a,p.G.sss,p.G.ph,p.G.pi,p.G.tax,p.G.hmo,p.otherT,p.ded,p.net,p.phER,
     [!p.daily?'No daily salary in 201 file':'',p.st.miss?`Missing log not paid: ${p.missDays.map(fmtS).join(', ')}`:'',p.st.absent?`Absent ${p.st.absent}`:'',p.other.map(x=>`${x.label} ${amt(x.amount.toFixed(2))}`).join(', ')].filter(Boolean).join('; ')];
   const L=rows.map(line);aoa.push(...L);
@@ -2356,7 +2389,7 @@ async function prXlsx(){
   ws['!autofilter']={ref:X.utils.encode_range({s:{r:top,c:0},e:{r:aoa.length-2,c:COLS.length-1}})};
   const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Payroll');
   wb.Props={Title:'Payroll',Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
-  const name=`GBMA Payroll Rowell ${doc.from} to ${doc.to}${UI.pr.client?' - '+UI.pr.client:''}.xlsx`.replace(/[\\/:*?"<>|]/g,'');
+  const name=`GBMA Payroll ${tkDocClient(doc)||'Rowell'} ${doc.from} to ${doc.to}${UI.pr.client?' - '+UI.pr.client:''}.xlsx`.replace(/[\\/:*?"<>|]/g,'');
   try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Exported the payroll of ${rows.length} employee${rows.length===1?'':'s'} to ${name}.`)}
   catch(err){const c=err&&err.code;if(c==='declined')toast('Export cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'})}
 }
