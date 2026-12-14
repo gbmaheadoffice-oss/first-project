@@ -4928,7 +4928,10 @@ VIEWS.applicants=function(){
   let h=ph('Applicants',`${S.applicants.length} job application${S.applicants.length===1?'':'s'} from the GBMA Online Job Application Form on Jotform. New applications appear here automatically within 5 minutes.`,
     canSync?`<button class="btn ghost" data-act="app-sync" data-write>${ic('refresh')}REFRESH</button>`:'');
   const APP_LOOK={All:['users',''],New:['plus',''],Shortlisted:['award',''],'For interview':['cal','warn'],Hired:['check','ok'],'Not hired':['x','bad'],Blocklisted:['alert','bad']};
-  h+=fbtnsHtml('app','Show applicants',['All'].concat(APP_STATUS).map(s=>[s,cnt(s),...APP_LOOK[s]]).concat(appLabels().map(l=>[esc('lbl:'+l),cnt('lbl:'+l),'memo','info',esc(l)])),esc(f.tab));
+  // only the first 5 labels show; MORE shows the rest (user, 2026-12-14). A picked label stays visible.
+  const LB=appLabels(),APP_LBL_MAX=5,lbShow=f.more?LB:LB.filter((l,i)=>i<APP_LBL_MAX||f.tab==='lbl:'+l);
+  h+=fbtnsHtml('app','Show applicants',['All'].concat(APP_STATUS).map(s=>[s,cnt(s),...APP_LOOK[s]]).concat(lbShow.map(l=>[esc('lbl:'+l),cnt('lbl:'+l),'memo','info',esc(l)])),esc(f.tab))
+    .replace(/<\/div>$/,LB.length>APP_LBL_MAX?`<button class="fbtn" data-act="app-more" aria-expanded="${!!f.more}">${ic(f.more?'x':'plus')}<span>${f.more?'LESS':'MORE'}</span>${f.more?'':`<b class="num">${LB.length-lbShow.length}</b>`}</button></div>`:'</div>');
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 12px">
     ${searchBox('f-app-q','app.q',f.q,'Search name, position, mobile, email, address')}
     <label class="sr" for="f-app-pos">Position applied for</label><select id="f-app-pos" data-filter="app.pos" style="flex:1 1 220px;max-width:320px"><option value="">All positions</option>${poss.map(p=>`<option ${p===f.pos?'selected':''}>${esc(p)}</option>`).join('')}</select></div>`;
@@ -5102,6 +5105,7 @@ const ACT={
   side:()=>{if(mobile())APP.classList.toggle('side-open');else APP.classList.toggle('side-off')},
   grp:()=>{groupOpen=!groupOpen;renderNav()},
   tab:(el,id,k)=>{UI[id].tab=k;renderView()},
+  'app-more':()=>{UI.app.more=!UI.app.more;renderView()},
   fset:(el,id,k)=>{const[a,b]=id.split('.');UI[a][b]=k;renderView()},
   dtab:(el,id)=>{drawerTab=id;renderDrawer();DR.querySelector(`[data-act="dtab"][data-id="${id}"]`).focus()},
   'add-emp':()=>empForm(),
