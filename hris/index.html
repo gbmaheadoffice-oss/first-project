@@ -1011,7 +1011,7 @@ VIEWS.approvals=function(){
   let list=byStep.filter(x=>f.tab==='All'||x.kind===f.tab);
   if(q)list=list.filter(x=>[reqName(x.r),x.kind,x.txt,siteClient(x.r),siteLoc(x.r)].join(' ').toLowerCase().includes(q));
   list.sort((a,b)=>(a.r.filedAt||'')<(b.r.filedAt||'')?-1:1);
-  let h=ph('Approvals',fixedStep()?`The leave, Permit to Work and overtime requests waiting for your approval as ${step==='Owner'?'the <b>Owner</b> (final approval, after HR)':'<b>HR</b> (first approval, before the Owner)'}.`:'Every leave, Permit to Work and overtime request still waiting for a decision, in one place. HR approves first, then the Owner. Open a request to see its details, or approve or decline it here.',window.HRIS_SB?`<button class="btn ghost" data-act="app-sync" data-k="requests" data-write>${ic('refresh')}REFRESH</button>`:'');
+  let h=ph('Approvals',fixedStep()?`The leave, Permit to Work and overtime requests waiting for your approval as ${step==='Owner'?'the <b>Owner</b> (final approval, after HR)':'<b>HR</b> (first approval, before the Owner)'}.`:'Every leave, Permit to Work and overtime request still waiting for a decision, in one place. HR approves first, then the Owner. Open a request to see its details, or approve or decline it here.',`<button class="btn ghost" data-act="apr-xlsx">${ic('download')}Download Excel</button>`+(window.HRIS_SB?`<button class="btn ghost" data-act="app-sync" data-k="requests" data-write>${ic('refresh')}REFRESH</button>`:''));
   h+=fbtnsHtml('apr','Show requests',APR_KINDS.map(([k,i])=>[k,k==='All'?byStep.length:byStep.filter(x=>x.kind===k).length,i,'',k==='All'?'All requests':k]),f.tab);
   const nMine=all.filter(mine).length;
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-apr-q','apr.q',f.q,'Search employee, request, site, reason')}
@@ -1025,6 +1025,60 @@ VIEWS.approvals=function(){
   </tbody></table></div>`;
   return h+'</section>';
 };
+
+/* Download requests to Excel (user, 2026-12-15): choose what goes in the file. Unlike the list on the page, approved and
+   declined requests can be included too. Only the sites the account may see. */
+const APR_STAGES=[['wait','All waiting for approval'],['HR','Waiting for HR'],['Owner','Waiting for Owner'],['Approved','Approved'],['Declined','Declined'],['all','All (waiting, approved and declined)']];
+const aprStage=r=>r.status==='Pending'?(hrStep(r)?'Waiting for Owner':'Waiting for HR'):r.status;
+const aprDay=t=>t?new Date(t).toLocaleDateString('en-CA',{timeZone:'Asia/Manila'}):'';
+function aprRows(o){
+  const q=(o.q||'').trim().toLowerCase();
+  return scoped('approvals',()=>[
+    ...S.leaves.map(r=>({kind:'Leave',r,a:r.from,b:r.to||r.from,det:r.type,days:r.days,why:r.reason})),
+    ...S.permits.map(r=>({kind:'Permit to Work',r,a:r.returnDate,b:r.returnDate,det:[r.no,r.leaveType?`after ${r.leaveType} leave`:''].filter(Boolean).join(' · '),why:r.note})),
+    ...S.overtime.map(r=>({kind:'Overtime',r,a:r.date,b:r.date,det:'Overtime',hrs:+r.hours||0,why:r.reason}))])
+    .filter(x=>{const r=x.r,w=r.status==='Pending',f=aprDay(r.filedAt),a=o.by==='filed'?f:x.a||'',b=o.by==='filed'?f:x.b||'';
+      if(!['Pending','Approved','Declined'].includes(r.status))return false;
+      return(!o.kind||o.kind==='All'||x.kind===o.kind)&&(o.stage==='all'||(o.stage==='wait'?w:o.stage==='HR'||o.stage==='Owner'?aprStage(r)==='Waiting for '+o.stage:r.status===o.stage))
+        &&(!o.site||siteClient(r)===o.site)&&(!o.from||b&&b>=o.from)&&(!o.to||a&&a<=o.to)
+        &&(!q||[reqName(r),x.kind,x.det,x.why,siteClient(r),siteLoc(r)].join(' ').toLowerCase().includes(q))})
+    .sort((x,y)=>APR_KINDS.findIndex(k=>k[0]===x.kind)-APR_KINDS.findIndex(k=>k[0]===y.kind)||((x.a||'')<(y.a||'')?-1:(x.a||'')>(y.a||'')?1:reqName(x.r).localeCompare(reqName(y.r))));
+}
+function aprXlsxForm(){
+  const f=UI.apr,sites=[...new Set(aprRows({stage:'all'}).map(x=>siteClient(x.r)).filter(Boolean))].sort();
+  const read=m=>Object.fromEntries(['kind','stage','site','by','from','to','q'].map(k=>[k,m.querySelector('#ax-'+k).value]));
+  openModal({title:'Download requests to Excel',submitLabel:'Download Excel',
+    body:`<p class="help" style="margin:0 0 12px">Choose which requests go in the file.</p><div class="fg">
+      ${field({id:'ax-kind',name:'kind',label:'Request',type:'select',blank:false,opts:APR_KINDS.map(([k])=>[k,k==='All'?'All requests':k]),value:f.tab})}
+      ${field({id:'ax-stage',name:'stage',label:'Status',type:'select',blank:false,opts:APR_STAGES,value:fixedStep()||f.step==='mine'?myStep():'wait'})}
+      ${field({id:'ax-site',name:'site',label:'Client company',type:'select',blank:'All client companies',opts:sites})}
+      ${field({id:'ax-q',name:'q',label:'Employee or reason (optional)',value:f.q,attrs:'placeholder="Search"'})}
+      ${field({id:'ax-by',name:'by',label:'Dates are for',type:'select',blank:false,opts:[['req','Leave / overtime / return date'],['filed','Date filed']]})}
+      ${field({id:'ax-from',name:'from',label:'From (optional)',type:'date'})}
+      ${field({id:'ax-to',name:'to',label:'To (optional)',type:'date'})}</div>
+      <p id="ax-n" role="status" style="margin:14px 0 0;font-weight:700"></p>`,
+    onOpen:m=>{const up=()=>{const n=aprRows(read(m)).length;m.querySelector('#ax-n').textContent=n?`${n} request${n===1?'':'s'} will be in the file.`:'No requests match these filters.';m.querySelector('button[type=submit]').disabled=!n};
+      m.addEventListener('input',up);m.addEventListener('change',up);up()},
+    onSubmit:async(fd,m)=>{const o=read(m);if(o.from&&o.to&&o.to<o.from){setErr(m.querySelector('#ax-to'),'This is before the From date.');return false}return aprXlsx(o)}});
+}
+async function aprXlsx(o){
+  const rows=aprRows(o);if(!rows.length){toast('No requests match these filters.',{kind:'bad'});return false}
+  const dl=window.claude&&typeof window.claude.use==='function'?await window.claude.use('downloads').catch(()=>null):null;
+  if(!dl){toast('Excel export is not available in this view.',{kind:'bad'});return false}
+  let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return false}
+  const COLS=['REQUEST','NAME','ID NO.','CLIENT','SITE LOCATION','DETAILS','FROM','TO','DAYS','OT HRS','REASON','DATE FILED','STATUS','HR APPROVED ON','HR REMARKS','DECIDED BY','DECIDED ON','REMARKS'];
+  const d=v=>v?fmt(v):'',who=r=>r.status==='Pending'?'':r.decidedVia==='jotform'?([...new Set(((r.jotformDecision||{}).steps||[]).map(x=>x.by))].join(', ')||'Jotform')+' (Jotform)':r.decidedName||'HR';
+  const hrAt=r=>r.hrApproval?r.hrApproval.at:(((r.jotformDecision||{}).steps||[]).find(t=>t.outcome==='Approved')||{}).at;
+  const line=({kind,r,a,b,det,days,hrs,why})=>[kind,reqName(r),(EMP[r.employeeId]||{}).empNo||'',siteClient(r),siteLoc(r),det||'',d(a),d(b),days??'',hrs??'',why||'',d(aprDay(r.filedAt)),aprStage(r),d(aprDay(hrAt(r))),hrRemarks(r),who(r),r.status==='Pending'?'':d(aprDay(r.decidedAt)),r.remarks||''];
+  const range=o.from||o.to?`${o.from?fmt(o.from):'Start'} – ${o.to?fmt(o.to):'Latest'}${o.by==='filed'?' (date filed)':''}`:'All dates',st=APR_STAGES.find(x=>x[0]===o.stage)[1];
+  const aoa=xlInfo('APPROVALS',[['CLIENT:',o.site||'All client companies'],['COVERED PERIOD:',range],['REQUEST:',o.kind==='All'?'All requests':o.kind],['STATUS:',st],['SEARCH:',o.q.trim()]]).concat([COLS],rows.map(line));
+  const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[20,30,14,28,22,26,13,13,7,8,44,13,18,14,30,20,13,30].map(w=>({wch:w}));
+  ws['!autofilter']={ref:X.utils.encode_range({s:{r:aoa.length-rows.length-1,c:0},e:{r:aoa.length-1,c:COLS.length-1}})};
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Approvals');wb.Props={Title:'Approvals',Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
+  const name=`GBMA Approvals ${o.kind==='All'?'':o.kind+' '}${o.stage==='wait'?'Waiting':o.stage==='all'?'All':o.stage==='HR'||o.stage==='Owner'?'Waiting for '+o.stage:o.stage}${o.site?' - '+o.site:''} ${today()}.xlsx`.replace(/[\\/:*?"<>|]/g,'');
+  try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Exported ${rows.length} request${rows.length===1?'':'s'} to ${name}.`)}
+  catch(err){if(err&&err.code==='declined')toast('Export cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'});return false}
+}
 
 /* ---- Dashboard ---- */
 VIEWS.dashboard=function(){
@@ -5357,6 +5411,7 @@ const ACT={
   decide:(el,id,k)=>decide(id,k),
   'decide-ot':(el,id,k)=>decide(id,k),
   'apr-decide':(el,id,k)=>decide(id,k),
+  'apr-xlsx':()=>aprXlsxForm(),
   'view-ot':(el,id)=>viewOvertime(id),
   'view-permit':(el,id)=>viewPermit(id),
   'view-memo':(el,id)=>viewMemo(id),
