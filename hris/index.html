@@ -862,7 +862,7 @@ function hrRemarks(r){
   const x=((r.jotformDecision||{}).steps||[]).find(t=>t.outcome==='Approved');
   return x&&x.comment||'';
 }
-const hrChip=r=>{const h=hrStep(r);return h?` <span class="chip info" title="Approved by ${esc(h.by)} on ${h.via}, ${esc(fmtTs(h.at))}">${ic('check')}HR approved · waiting for Owner</span>`:''};
+const hrChip=r=>{const h=hrStep(r);return h?` <span class="chip info" title="Approved by ${esc(h.by)} on ${h.via}, ${esc(fmtTs(h.at))}">${ic('check')}HR Approved · For Final Approval</span>`:''};
 const byName=r=>r.decidedName?esc(r.hrApproval&&r.decidedName==='Owner'&&r.status==='Approved'?'HR, then Owner':r.decidedName):uname(r.decidedBy);
 function nextNo(col,prefix){const y=new Date().getFullYear();const re=new RegExp('^'+prefix+'-'+y+'-(\\d+)$');let max=0;S[col].forEach(x=>{const m=re.exec(x.no||'');if(m)max=Math.max(max,+m[1])});return`${prefix}-${y}-${String(max+1).padStart(3,'0')}`}
 function nextEmpNo(client,hire){return makeEmpId(client||'',hire||today(),nextSeq())}
@@ -1046,10 +1046,10 @@ VIEWS.approvals=function(){
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-apr-q','apr.q',f.q,'Search employee, request, site, reason')}
     ${fixedStep()?'':`<div class="fbtns" role="group" aria-label="Whose step" style="margin:0 0 0 auto">
       <button class="fbtn" data-act="fset" data-id="apr.step" data-k="all" aria-pressed="${f.step!=='mine'}">${ic('users')}<span>All waiting</span><b class="num">${all.length}</b></button>
-      <button class="fbtn warn" data-act="fset" data-id="apr.step" data-k="mine" aria-pressed="${f.step==='mine'}">${ic('clock')}<span>Waiting for ${step==='Owner'?'Owner (me)':'HR (me)'}</span><b class="num">${nMine}</b></button></div>`}</div>`;
+      <button class="fbtn warn" data-act="fset" data-id="apr.step" data-k="mine" aria-pressed="${f.step==='mine'}">${ic('clock')}<span>${step==='Owner'?'For Final Approval (me)':'For HR Approval (me)'}</span><b class="num">${nMine}</b></button></div>`}</div>`;
   if(!list.length)h+=emptyBlock(fixedStep()?'Nothing waiting for your approval':'Nothing waiting for approval',byStep.length||!fixedStep()&&all.length?'Try another filter or search.':'New leave, Permit to Work and overtime requests appear here as soon as they are filed.');
   else h+=`<div class="tw"><table class="tbl" style="min-width:1050px"><thead><tr><th>Request</th><th>Employee</th><th>Site Location</th><th>Details</th><th>Filed</th><th>Stage</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
-    ${list.map(x=>{const r=x.r,i=APR_KINDS.find(k=>k[0]===x.kind)[1];return`<tr class="click" data-act="${x.open}" data-id="${r.id}" tabindex="0"><td style="white-space:nowrap"><span class="chip">${ic(i)}${esc(x.kind)}</span></td><td><div class="nm">${esc(reqName(r))}</div>${sampleChip(r)}${r.source==='jotform'?` <span class="chip info" title="Filed on Jotform">Jotform</span>`:''}${!ownerOnly(r)&&!EMP[r.employeeId]?` <span class="chip warn" title="Link this request to the employee's 201 file">${ic('alert')}No 201 match</span>`:''}</td><td>${ownerOnly(r)&&!EMP[r.employeeId]?'—':siteCell(r)}</td><td style="max-width:280px;overflow-wrap:anywhere">${x.what}</td><td class="num" style="white-space:nowrap">${fmtDT(r.filedAt)}</td><td>${ownerOnly(r)?`<span class="chip info">${ic('clock')}Waiting for Owner</span>`:hrStep(r)?`<span class="chip info">${ic('check')}HR approved · waiting for Owner</span>`:`<span class="chip warn">${ic('clock')}Waiting for HR</span>`}</td>
+    ${list.map(x=>{const r=x.r,i=APR_KINDS.find(k=>k[0]===x.kind)[1];return`<tr class="click" data-act="${x.open}" data-id="${r.id}" tabindex="0"><td style="white-space:nowrap"><span class="chip">${ic(i)}${esc(x.kind)}</span></td><td><div class="nm">${esc(reqName(r))}</div>${sampleChip(r)}${r.source==='jotform'?` <span class="chip info" title="Filed on Jotform">Jotform</span>`:''}${!ownerOnly(r)&&!EMP[r.employeeId]?` <span class="chip warn" title="Link this request to the employee's 201 file">${ic('alert')}No 201 match</span>`:''}</td><td>${ownerOnly(r)&&!EMP[r.employeeId]?'—':siteCell(r)}</td><td style="max-width:280px;overflow-wrap:anywhere">${x.what}</td><td class="num" style="white-space:nowrap">${fmtDT(r.filedAt)}</td><td>${ownerOnly(r)?`<span class="chip info">${ic('clock')}For Final Approval</span>`:hrStep(r)?`<span class="chip info">${ic('check')}HR Approved · For Final Approval</span>`:`<span class="chip warn">${ic('clock')}For HR Approval</span>`}</td>
       <td><div class="acts" data-write ${ownerOnly(r)&&!canDecide(x.col)?'hidden style="display:none"':''}><button class="btn sm ok" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Approved">${x.ok}</button><button class="btn sm bad-ghost" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Declined">Decline</button></div></td></tr>`}).join('')}
   </tbody></table></div>`;
   return h+'</section>';
@@ -1057,8 +1057,9 @@ VIEWS.approvals=function(){
 
 /* Download requests to Excel (user, 2026-12-15): choose what goes in the file. Unlike the list on the page, approved and
    declined requests can be included too. Only the sites the account may see. */
-const APR_STAGES=[['wait','All waiting for approval'],['HR','Waiting for HR'],['Owner','Waiting for Owner'],['Approved','Approved'],['Declined','Declined'],['all','All (waiting, approved and declined)']];
-const aprStage=r=>r.status==='Pending'?(ownerOnly(r)||hrStep(r)?'Waiting for Owner':'Waiting for HR'):r.status;
+const STAGE_TXT={HR:'For HR Approval',Owner:'For Final Approval'};
+const APR_STAGES=[['wait','All waiting for approval'],['HR',STAGE_TXT.HR],['Owner',STAGE_TXT.Owner],['Approved','Approved'],['Declined','Declined'],['all','All (waiting, approved and declined)']];
+const aprStage=r=>r.status==='Pending'?(ownerOnly(r)||hrStep(r)?STAGE_TXT.Owner:STAGE_TXT.HR):r.status;
 const aprDay=t=>t?new Date(t).toLocaleDateString('en-CA',{timeZone:'Asia/Manila'}):'';
 function aprRows(o){
   const q=(o.q||'').trim().toLowerCase();
@@ -1070,7 +1071,7 @@ function aprRows(o){
     ...(canView('purchases')?S.purchases:[]).map(r=>({kind:'Purchase Requisition',r,a:r.date,b:r.date,amt:r.total||0,det:(r.items||[]).map(i=>[i.qty,i.unit,i.item].filter(Boolean).join(' ')).join(', '),why:[...new Set((r.items||[]).map(i=>i.purpose).filter(Boolean))].join(', ')}))])
     .filter(x=>{const r=x.r,w=r.status==='Pending',f=aprDay(r.filedAt),a=o.by==='filed'?f:x.a||'',b=o.by==='filed'?f:x.b||'';
       if(!['Pending','Approved','Declined'].includes(r.status))return false;
-      return(!o.kind||o.kind==='All'||x.kind===o.kind)&&(o.stage==='all'||(o.stage==='wait'?w:o.stage==='HR'||o.stage==='Owner'?aprStage(r)==='Waiting for '+o.stage:r.status===o.stage))
+      return(!o.kind||o.kind==='All'||x.kind===o.kind)&&(o.stage==='all'||(o.stage==='wait'?w:o.stage==='HR'||o.stage==='Owner'?aprStage(r)===STAGE_TXT[o.stage]:r.status===o.stage))
         &&(!o.site||siteClient(r)===o.site)&&(!o.from||b&&b>=o.from)&&(!o.to||a&&a<=o.to)
         &&(!q||[reqName(r),x.kind,x.det,x.why,siteClient(r),siteLoc(r)].join(' ').toLowerCase().includes(q))})
     .sort((x,y)=>APR_KINDS.findIndex(k=>k[0]===x.kind)-APR_KINDS.findIndex(k=>k[0]===y.kind)||((x.a||'')<(y.a||'')?-1:(x.a||'')>(y.a||'')?1:reqName(x.r).localeCompare(reqName(y.r))));
@@ -1106,7 +1107,7 @@ async function aprXlsx(o){
   const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[20,30,14,28,22,34,13,13,7,8,12,44,13,18,14,30,20,13,30].map(w=>({wch:w}));
   ws['!autofilter']={ref:X.utils.encode_range({s:{r:aoa.length-rows.length-1,c:0},e:{r:aoa.length-1,c:COLS.length-1}})};
   const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Approvals');wb.Props={Title:'Approvals',Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
-  const name=`GBMA Approvals ${o.kind==='All'?'':o.kind+' '}${o.stage==='wait'?'Waiting':o.stage==='all'?'All':o.stage==='HR'||o.stage==='Owner'?'Waiting for '+o.stage:o.stage}${o.site?' - '+o.site:''} ${today()}.xlsx`.replace(/[\\/:*?"<>|]/g,'');
+  const name=`GBMA Approvals ${o.kind==='All'?'':o.kind+' '}${o.stage==='wait'?'Waiting':o.stage==='all'?'All':o.stage==='HR'||o.stage==='Owner'?STAGE_TXT[o.stage]:o.stage}${o.site?' - '+o.site:''} ${today()}.xlsx`.replace(/[\\/:*?"<>|]/g,'');
   try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Exported ${rows.length} request${rows.length===1?'':'s'} to ${name}.`)}
   catch(err){if(err&&err.code==='declined')toast('Export cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'});return false}
 }
