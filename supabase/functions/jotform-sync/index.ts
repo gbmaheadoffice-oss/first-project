@@ -3,6 +3,8 @@
 //   GBMA Leave Form                  -> "leaves"  (new requests start as Pending)
 //   GBMA Permit to Work              -> "permits" (new requests start as Pending, linked to their leave)
 //   Overtime Request Form            -> "overtime" (new requests start as Pending)
+//   GBMA Trip Ticket                 -> "trips"     (Owner approves only)
+//   GBMA Purchase Requisition        -> "purchases" (Owner approves only)
 //   Approve/Deny in the Jotform approval workflows is copied to requests still Pending in the HRIS,
 //   and Approve/Decline done in the HRIS is sent back to those workflows
 // Runs every 5 minutes from pg_cron, and on demand from the HRIS "Check Jotform now" buttons.
@@ -12,6 +14,8 @@ const FORM_ID = "261088132496057";
 const LEAVE_FORM = "261329099923466";
 const PERMIT_FORM = "261331432840448";
 const OT_FORM = "263009342008044";
+const TRIP_FORM = "261328016783054";
+const PURCHASE_FORM = "261331368603049";
 const JF = "https://api.jotform.com";
 const PAGE = 1000;
 const BUCKET = "hris-files";
@@ -476,7 +480,7 @@ async function jfWrite(path: string, body?: unknown) {
   if (!r.ok || j?.responseCode !== 200) throw new Error(`${r.status} ${j?.message ?? ""}`.trim());
   return j.content as Doc;
 }
-async function pushDecisions(col: "leaves" | "permits" | "overtime") {
+async function pushDecisions(col: "leaves" | "permits" | "overtime" | "trips" | "purchases") {
   if (!env("JOTFORM_WRITE_KEY")) return { skipped: "no JOTFORM_WRITE_KEY" };
   const hrOnly = (d: Doc) => d.status === "Pending" && !!d.hrApproval && !d.jotformPushHR;
   const todo = (await docs(col)).filter((d) => d.source === "jotform" && d.jotform?.submissionId && (hrOnly(d) ||
@@ -508,7 +512,8 @@ async function pushDecisions(col: "leaves" | "permits" | "overtime") {
           await jfWrite(`/workflow/task/${t.id}/complete`, { outcomeID: outcome.outcomeID, comment });
           done.push(s(t.properties?.assigneeEmail));
         }
-        if (!owner) break;
+        // trip tickets and requisitions have one approval step, and completing it sends an email: never send it twice
+        if (!owner || col === "trips" || col === "purchases") break;
       }
     } catch (e) {
       result = "error: " + String((e as Error)?.message ?? e);
@@ -520,6 +525,61 @@ async function pushDecisions(col: "leaves" | "permits" | "overtime") {
     rows.push({ id: d.id, sync: keep, set: { [hr ? "jotformPushHR" : "jotformPush"]: { outcome, steps: done, result, at: new Date().toISOString() } } });
   }
   return { sent: rows.length, written: await save(col, rows) };
+}
+
+// ---------- trip tickets and purchase requisitions (user, 2026-12-15) ----------
+// Approved by the Owner only (gladness311), in the HRIS or in Jotform. Completing the Approval step makes Jotform send its own
+// email to the address on the form (the driver / the requestor), so the HRIS sends none. An approved trip ticket's workflow
+// stays ACTIVE (the Daily Logistics Report form comes next), so the decision is read from the approval step itself.
+const num = (v: unknown) => Number(s(v).replace(/[^\d.]/g, "")) || 0;
+const clock = (a: A, q: string) => {
+  const v = a[q]?.answer as Record<string, string> | undefined;
+  return v && typeof v === "object" ? hhmm(s(v.hourSelect), s(v.minuteSelect), s(v.ampm)) : s(v);
+};
+async function syncOffice(col: "trips" | "purchases", full: boolean, match: ReturnType<typeof matcher>, stored: Map<string, Doc>) {
+  const trip = col === "trips", form = trip ? TRIP_FORM : PURCHASE_FORM;
+  const subs = await withRetries(form, await sinceFor("hris_jotform_last_created", { col }, full), stored);
+  const rows = [];
+  for (const x of subs) {
+    const a = x.answers ?? {}, id = `jf-${x.id}`, prev = stored.get(id), n = parts(a, trip ? "13" : "6"), e = match("", n);
+    const jotform = {
+      submissionId: x.id, formId: form, createdAt: x.created_at, updatedAt: x.updated_at,
+      name: [n.first, n.middle, n.last, n.suffix].filter(Boolean).join(" "), firstName: n.first, lastName: n.last, email: txt(a, trip ? "3" : "7"),
+    };
+    let sync: Doc;
+    if (trip) {
+      sync = { date: date(a, "21") || date(a, "4"), time: clock(a, "22"), dateFilled: date(a, "4"), vehicle: txt(a, "10"), plate: txt(a, "11"), mileage: txt(a, "12"),
+        passengers: txt(a, "14"), purpose: txt(a, "17"), destination: txt(a, "18"), jotform };
+    } else {
+      const raw = a["10"]?.answer, list = (Array.isArray(raw) ? raw : raw && typeof raw === "object" ? Object.values(raw) : []) as unknown[];
+      const items = list.map((r) => (Array.isArray(r) ? r : r && typeof r === "object" ? Object.values(r) : []).map(s))
+        .filter((r) => r.some(Boolean)).map((r) => ({ item: r[0] ?? "", qty: r[1] ?? "", unit: r[2] ?? "", price: r[3] ?? "", purpose: r[4] ?? "" }));
+      sync = { date: date(a, "3"), items, totalQty: num(txt(a, "11")), total: num(txt(a, "12")), jotform };
+    }
+    const fill = e ? { employeeId: e.id } : {};
+    const att = trip ? await files(urls(a, "19"), prev?.attachments) : null;
+    if (!prev) rows.push({ id, data: { source: "jotform", kind: trip ? "trip" : "purchase", employeeId: "", ...fill, ...sync, ...(trip ? { attachments: att } : {}), status: "Pending", filedAt: isoAt(x.created_at) }, sync, fill });
+    else rows.push({ id, sync, fill, ...(att ? { set: { attachments: att } } : {}) });
+  }
+  return { fetched: subs.length, written: await save(col, rows) };
+}
+// Waiting requests older than 2 days are checked once an hour (and on REFRESH), to keep the number of Jotform calls down.
+async function syncOfficeDecisions(col: "trips" | "purchases", everything: boolean) {
+  const recent = new Date(Date.now() - 2 * 864e5).toISOString(), all = everything || new Date().getUTCMinutes() < 5;
+  const open = (await docs(col)).filter((d) => d.status === "Pending" && d.jotform?.submissionId && (all || s(d.filedAt) > recent));
+  const rows = [];
+  for (let i = 0; i < open.length; i += 8) {
+    const part = open.slice(i, i + 8);
+    // Jotform sometimes fails to answer once: ask again before leaving it for the next run
+    const ws = await Promise.all(part.map(async (d) => (await instance(d.jotform.submissionId)) ?? (await instance(d.jotform.submissionId))));
+    ws.forEach((w, k) => {
+      const st = w ? steps(w) : [], last = st.at(-1);
+      if (!last) return;
+      const status = last.outcome === "Approved" ? "Approved" : "Declined";
+      rows.push({ id: part[k].id, sync: { status, jotformDecision: { outcome: status, steps: st }, remarks: last.comment, decidedAt: last.at, decidedBy: "", decidedVia: "jotform", jotform: part[k].jotform } });
+    });
+  }
+  return { checked: open.length, decided: rows.length, written: await save(col, rows) };
 }
 
 async function syncApplicants(full: boolean) {
@@ -563,6 +623,16 @@ Deno.serve(async (req) => {
       out.leavePush = await pushDecisions("leaves");
       out.permitPush = await pushDecisions("permits");
       out.overtimePush = await pushDecisions("overtime");
+      // on their own, so a problem here does not stop the requests above
+      for (const col of ["trips", "purchases"] as const) {
+        try {
+          out[col] = await syncOffice(col, full, match, new Map((await docs(col)).map((d) => [d.id, d])));
+          out[`${col}Decisions`] = await syncOfficeDecisions(col, full || only === "requests");
+          out[`${col}Push`] = await pushDecisions(col);
+        } catch (e) {
+          out[`${col}Error`] = String((e as Error)?.message ?? e);
+        }
+      }
     }
   } catch (e) {
     return json({ ...out, ok: false, error: String((e as Error)?.message ?? e) }, 502);
