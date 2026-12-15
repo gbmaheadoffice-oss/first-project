@@ -717,11 +717,12 @@ const acc=p=>{
   if(ME.role==='admin')return{view:true,edit:true,sites:null};
   if(p==='admin')return{view:false,edit:false,sites:null};
   if(!ME.access)return{view:true,edit:ME.role!=='viewer',sites:null};
-  return ME.access[p]||(p==='approvals'?apprFallback(ME.access):p==='da'&&ME.access.comms?ME.access.comms:p==='payroll'&&ME.access.attendance?ME.access.attendance:{view:false,edit:false,sites:null});
+  return ME.access[p]||(p==='approvals'?apprFallback(ME.access,ME.email):p==='da'&&ME.access.comms?ME.access.comms:p==='payroll'&&ME.access.attendance?ME.access.attendance:{view:false,edit:false,sites:null});
 };
 // accounts saved before "Payroll" was a part: Payroll (Time Keep) follows their Attendance access until it is set in Settings
 // accounts saved before "Approvals" was a part: it follows their Leave Management / Attendance access
-const apprFallback=a=>{const l=a.leaves||{},t=a.attendance||{};return{view:!!(l.view||t.view),edit:!!(l.edit||t.edit),sites:l.view&&t.view&&l.sites&&t.sites?[...new Set([...l.sites,...t.sites])]:l.view&&!t.view?l.sites||null:t.view&&!l.view?t.sites||null:null}};
+// (the HR and Owner approver accounts, STEP_OF, can always approve until Approvals is set for them in Settings)
+const apprFallback=(a,email)=>{const l=a.leaves||{},t=a.attendance||{},ap=!!STEP_OF[String(email||'').toLowerCase()];return{view:ap||!!(l.view||t.view),edit:ap||!!(l.edit||t.edit),sites:l.view&&t.view&&l.sites&&t.sites?[...new Set([...l.sites,...t.sites])]:l.view&&!t.view?l.sites||null:t.view&&!l.view?t.sites||null:null}};
 const canView=p=>!p||acc(p).view;
 const canEdit=p=>!p||(acc(p).view&&acc(p).edit);
 // the site of a record: the employee's site, the memo's addressee, or none (company-wide, always shown)
@@ -750,7 +751,9 @@ let SCOPE_DEPTH=0,ALL_EMPLOYEES=null;
 // may this account save to a collection? Its part's Edit, or the Edit of the page it is working on
 // (an evaluation saved from the Evaluations page is stored on the employee's 201 record)
 const pageEdit=()=>!!PART_OF[route]&&PART_OF[route]!=='admin'&&canEdit(PART_OF[route]);
-const mayWrite=col=>canEdit(COL_PART[col]||'')||(col==='memos'&&canEdit('da'))||pageEdit();
+// Approvals' Edit is enough to approve or decline a request, from any page (also the Dashboard)
+const canDecide=col=>['leaves','permits','overtime'].includes(col)&&(canEdit(COL_PART[col])||canEdit('approvals'));
+const mayWrite=col=>canEdit(COL_PART[col]||'')||canDecide(col)||(col==='memos'&&canEdit('da'))||pageEdit();
 // buttons that change records, by part; hidden when the account cannot edit that part
 const ACT_PART={'add-emp':'employees','edit-emp':'employees',upload:'employees','del-file':'employees','import-201':'employees','change-status':'employees','cross-check':'employees',
   'set-eoc':'evaluations','eop-notice':'evaluations','reg-contract':'evaluations',
@@ -1057,7 +1060,7 @@ VIEWS.dashboard=function(){
     ${q.length?`<div class="rows">${q.map(x=>`<button class="row" data-act="open-emp" data-id="${x.e.id}"><div class="grow"><span class="nm">${esc(fullName(x.e))}</span> <span class="meta">· ${x.label}</span></div>${stateChip(x.state,x.due)}<span class="dt">${fmtS(x.due)}</span></button>`).join('')}</div>`:emptyBlock('Nothing due','No evaluations or regularizations fall due in the next 30 days.')}</section>`;
   const pl=S.leaves.filter(l=>l.status==='Pending').sort((a,b)=>a.from<b.from?-1:1).slice(0,5);
   const leaveCard=`<section class="card"><div class="card-h"><h3>Pending Leave Requests — Next 5</h3><button class="link" data-act="nav" data-id="leaves">All requests${ic('arrow')}</button></div>
-    ${pl.length?`<div class="rows">${pl.map(l=>`<div class="row"><div class="grow"><span class="nm">${esc(reqName(l))}</span> <span class="meta">· ${esc(l.type)}</span>${hrChip(l)}<div class="dt">${fmtS(l.from)} – ${fmtS(l.to)} · ${l.days} day${l.days===1?'':'s'}${siteClient(l)?' · '+esc(siteClient(l)):''}${(l.attachments||[]).length?' · '+ic('pclip','i sm'):''}</div></div><div class="acts" data-write style="display:flex;gap:6px"><button class="btn sm ok" data-act="decide" data-id="${l.id}" data-k="leaves:Approved" aria-label="Approve leave of ${esc(reqName(l))}">Approve</button><button class="btn sm bad-ghost" data-act="decide" data-id="${l.id}" data-k="leaves:Declined" aria-label="Decline leave of ${esc(reqName(l))}">Decline</button></div></div>`).join('')}</div>`:emptyBlock('All caught up','No leave requests are waiting for approval.')}</section>`;
+    ${pl.length?`<div class="rows">${pl.map(l=>`<div class="row" data-act="view-leave" data-id="${l.id}" tabindex="0" style="cursor:pointer"><div class="grow"><span class="nm">${esc(reqName(l))}</span> <span class="meta">· ${esc(l.type)}</span>${hrChip(l)}<div class="dt">${fmtS(l.from)} – ${fmtS(l.to)} · ${l.days} day${l.days===1?'':'s'}${siteClient(l)?' · '+esc(siteClient(l)):''}${(l.attachments||[]).length?' · '+ic('pclip','i sm'):''}</div></div><div class="acts" data-write style="display:flex;gap:6px"><button class="btn sm ok" data-act="${canEdit('leaves')?'decide':'apr-decide'}" data-id="${l.id}" data-k="leaves:Approved" aria-label="Approve leave of ${esc(reqName(l))}">Approve</button><button class="btn sm bad-ghost" data-act="${canEdit('leaves')?'decide':'apr-decide'}" data-id="${l.id}" data-k="leaves:Declined" aria-label="Decline leave of ${esc(reqName(l))}">Decline</button></div></div>`).join('')}</div>`:emptyBlock('All caught up','No leave requests are waiting for approval.')}</section>`;
   const byCl={};active.forEach(e=>{byCl[e.client||'Unassigned']=(byCl[e.client||'Unassigned']||0)+1});
   const cls=Object.entries(byCl).sort((a,b)=>b[1]-a[1]);const mx=Math.max(1,...cls.map(d=>d[1]));
   const deptCard=`<section class="card"><div class="card-h"><h3>Deployed Headcount by Client</h3><span class="help" style="color:var(--muted)">${cls.length} of ${CLIENTS.length} clients staffed</span></div>${cls.length?`<div class="bars" role="list">${cls.map(([d,n])=>`<button class="bl link" style="text-align:left;padding:0;color:var(--muted);font-weight:500" data-act="client-filter" data-id="${esc(d)}" role="listitem">${esc(d)}</button><div class="bt" aria-hidden="true"><div class="bf" style="width:${(n/mx*100).toFixed(1)}%"></div></div><span class="bv">${n}</span>`).join('')}</div>`:emptyBlock('No active employees','')}</section>`;
@@ -1192,7 +1195,7 @@ VIEWS.overtime=function(){
 };
 function viewOvertime(id){
   const o=S.overtime.find(x=>x.id===id);if(!o)return;const e=EMP[o.employeeId];
-  const acts=o.status==='Pending'?`<button type="button" class="btn bad-ghost" data-write id="vo-dec">Decline</button><button type="button" class="btn ok" data-write id="vo-app">Approve</button>`:'';
+  const acts=o.status==='Pending'&&!canDecide('overtime')?'':o.status==='Pending'?`<button type="button" class="btn bad-ghost" data-write id="vo-dec">Decline</button><button type="button" class="btn ok" data-write id="vo-app">Approve</button>`:'';
   openModal({title:`Overtime · ${esc(reqName(o))}`,wide:1,
     body:`<div style="display:flex;gap:8px;flex-wrap:wrap">${statusChip(o.status)}${reqChips(o)}</div>
     <dl class="kv"><div><dt>Employee</dt><dd>${esc(reqName(o))}${e?` · ${esc(e.empNo)}`:''}</dd></div><div><dt>Position</dt><dd>${esc(e?e.position:'—')}</dd></div>${siteKv(o)}
@@ -3208,10 +3211,10 @@ VIEWS.settings=function(){
 };
 const accessOpts=[['custom','Custom – choose the parts and sites below'],['admin','Admin – everything, plus Settings']];
 // the per-part grid: View / Edit, and for parts tied to employees, All sites or the ticked sites
-function accessGrid(a){
+function accessGrid(a,email){
   const sites=allSites();
   // an account from before per-part access starts with what it has now
-  const cur=p=>a?(a[p]||(p==='approvals'?apprFallback(a):{view:false,edit:false,sites:null})):{view:true,edit:true,sites:null};
+  const cur=p=>a?(a[p]||(p==='approvals'?apprFallback(a,email):{view:false,edit:false,sites:null})):{view:true,edit:true,sites:null};
   return`<div class="field full" id="us-grid"><label>Parts of the HRIS</label>
     <div class="tw"><table class="tbl acc-tbl"><thead><tr><th>Part</th><th class="c">View</th><th class="c">Edit</th><th>Sites</th></tr></thead><tbody>
     ${Object.keys(PARTS).map(p=>{const x=cur(p);return`<tr><td class="nm">${PARTS[p]}</td>
@@ -3245,7 +3248,7 @@ function userForm(id){
     body:field({id:'us-name',name:'name',label:'Full name',req:1,value:u?u.name:''})+
       (u?`<div class="field"><label>Email</label><div class="ro-val">${esc(u.email)}</div></div>`:field({id:'us-email',name:'email',label:'Email',type:'email',req:1,attrs:'autocomplete="off"',help:'They sign in with this email.'}))+
       field({id:'us-role',name:'role',label:'Access',type:'select',blank:false,value:u&&u.role==='admin'?'admin':'custom',opts:accessOpts})+
-      accessGrid(u?u.access:{})+
+      accessGrid(u?u.access:{},u&&u.email)+
       (u?'':passField(tempPass())),
     wide:true,onOpen:wireAccessGrid,
     onSubmit:async(fd,f)=>{
@@ -4304,7 +4307,7 @@ function ptwDoc(p){
 function ptwText(p){const e=EMP[p.employeeId]||{};return`${p.no}\n\nPERMIT TO WORK\n\nDate issued: ${fmt(p.issuedOn||today())}\n\nThis is to certify that ${fullName(e)}, ${e.position||''}, Employee No. ${e.empNo||'—'}, assigned at ${[siteClient(p),siteLoc(p)].filter(Boolean).join(' · ')}, was on ${(p.leaveType||'').toLowerCase()} leave from ${fmt(p.leaveFrom)} to ${fmt(p.leaveTo)}.\n\nThe employee is hereby permitted to report back to work on ${fmt(p.returnDate)}.${p.remarks?`\n\nRemarks: ${p.remarks}`:''}\n\nIssued by: ${SIGN.hrName}, ${SIGN.hrTitle}\n\nCc: EE 201 FILE`}
 function viewPermit(id){
   const p=S.permits.find(x=>x.id===id);if(!p)return;const e=EMP[p.employeeId];const l=leaveOf(p);
-  const acts=p.status==='Pending'?`<button type="button" class="btn bad-ghost" data-write id="vp-dec">Decline</button><button type="button" class="btn ok" data-write id="vp-app">Issue permit</button>`:p.status==='Approved'?`<button type="button" class="btn ghost" id="vp-copy">${ic('copy')}Copy text</button>`:'';
+  const acts=p.status==='Pending'&&!canDecide('permits')?'':p.status==='Pending'?`<button type="button" class="btn bad-ghost" data-write id="vp-dec">Decline</button><button type="button" class="btn ok" data-write id="vp-app">Issue permit</button>`:p.status==='Approved'?`<button type="button" class="btn ghost" id="vp-copy">${ic('copy')}Copy text</button>`:'';
   openModal({title:`${esc(p.no)} · Permit to Work`,wide:1,
     body:`<div style="display:flex;gap:8px;flex-wrap:wrap">${statusChip(p.status==='Approved'?'Issued':p.status)}${sampleChip(p)}${reqChips(p)}</div>
     <dl class="kv"><div><dt>Employee</dt><dd>${esc(reqName(p))}${e?` · ${esc(e.empNo)}`:''}</dd></div><div><dt>Position</dt><dd>${esc(e?e.position:'—')}</dd></div>${siteKv(p)}
@@ -4352,7 +4355,7 @@ async function linkReq(col,id,empId){
 }
 function viewLeave(id){
   const l=S.leaves.find(x=>x.id===id);if(!l)return;const e=EMP[l.employeeId];
-  const acts=l.status==='Pending'?`<button type="button" class="btn bad-ghost" data-write id="vl-dec">Decline</button><button type="button" class="btn ok" data-write id="vl-app">Approve</button>`:'';
+  const acts=l.status==='Pending'&&!canDecide('leaves')?'':l.status==='Pending'?`<button type="button" class="btn bad-ghost" data-write id="vl-dec">Decline</button><button type="button" class="btn ok" data-write id="vl-app">Approve</button>`:'';
   openModal({title:`${esc(l.type)} Leave · ${esc(reqName(l))}`,wide:1,
     body:`<div style="display:flex;gap:8px;flex-wrap:wrap">${statusChip(l.status)}${sampleChip(l)}${reqChips(l)}</div>
     <dl class="kv"><div><dt>Employee</dt><dd>${esc(reqName(l))}${e?` · ${esc(e.empNo)}`:''}</dd></div><div><dt>Position</dt><dd>${esc(e?e.position:'—')}</dd></div>${siteKv(l)}
