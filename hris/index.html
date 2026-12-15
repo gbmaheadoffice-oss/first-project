@@ -921,9 +921,22 @@ window.addEventListener('popstate',()=>{const r=(location.hash||'').slice(1);rou
 window.addEventListener('hashchange',()=>{const r=(location.hash||'').slice(1);if(ROUTES[r]&&r!==route){route=r;render(true)}});
 
 /* ---------------- rendering ---------------- */
+/* The number beside Applicants is only a notification (user, 2026-12-15): applications that came in after this account last
+   opened the Applicants page on this browser. Opening the page clears it; the statuses do not change. The mark is the
+   newest Jotform submission time seen. With no mark yet (first visit), what is already there counts as seen. */
+const appAt=a=>String((a.jotform&&a.jotform.createdAt)||'');
+let APPSEEN_MEM={};
+function appNew(){
+  if(!S.applicants.length)return 0;const key='hris-app-seen-'+(MEID||'');let m=APPSEEN_MEM[key]||'';
+  try{const v=localStorage.getItem(key)||'';if(v>m)m=v}catch(e){}
+  if(!m||(route==='applicants'&&!document.hidden)){const top=S.applicants.reduce((t,a)=>appAt(a)>t?appAt(a):t,m);
+    if(top!==m){m=APPSEEN_MEM[key]=top;try{localStorage.setItem(key,top)}catch(e){}}}
+  return S.applicants.filter(a=>(a.status||'New')==='New'&&appAt(a)>m).length;
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&route==='applicants'&&MODE!=='loading')renderNav()});
 function counts(){
   return{
-    applicants:S.applicants.filter(a=>(a.status||'New')==='New').length,
+    applicants:appNew(),
     leaves:S.leaves.filter(l=>l.status==='Pending').length,
     permits:S.permits.filter(p=>p.status==='Pending').length,
     overtime:S.overtime.filter(o=>o.status==='Pending').length,
