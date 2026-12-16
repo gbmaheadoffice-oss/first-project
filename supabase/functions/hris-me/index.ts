@@ -46,9 +46,11 @@ async function doc(col: string, id: string): Promise<Doc | null> {
 }
 const fullName = (e: Doc) => [s(e.firstName), s(e.middleName) ? s(e.middleName)[0] + "." : "", s(e.lastName), s(e.suffix)].filter(Boolean).join(" ");
 
-// same recipients as the employee's 201 file in the HRIS
+// same recipients as memoFor in the HRIS: people picked one by one (toIds), or a group without those removed from it (exclude)
 const isFor = (m: Doc, e: Doc) => {
   const office = e.client === OFFICE;
+  if (m.toType === "custom") return (m.toIds ?? []).includes(e.id);
+  if (m.toType !== "employee" && (m.exclude ?? []).includes(e.id)) return false;
   return (m.toType === "employee" && m.toValue === e.id) || m.toType === "all" || (m.toType === "solo" && !!e.soloParent) ||
     (m.toType === "deployed" && !office) || (m.toType === "office" && office) ||
     (m.toType === "department" && office && deptKey(m.toValue) === deptKey(e.department)) ||

@@ -233,6 +233,10 @@ legend{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.0
 .fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field.full{grid-column:1/-1}
+.rcp-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:6px;max-height:264px;overflow:auto;margin-top:8px}
+.rcp{display:flex;align-items:center;gap:6px;min-width:0;border:1px solid var(--line);border-radius:10px;padding:4px 4px 4px 12px;background:var(--surface)}
+.rcp>div{flex:1;min-width:0}.rcp .nm{font-weight:700;font-size:14.5px;overflow-wrap:anywhere}.rcp .em{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.rcp.off{border-style:dashed;background:none}.rcp.off .nm{font-weight:600;color:var(--muted);text-decoration:line-through}
 .tk-day thead tr.tk-hd th{background:#0f2d6b;color:#fff;font-weight:800;letter-spacing:.02em}
 .tk-day thead tr.tk-hd th .sub{color:#cfd8ee;font-weight:600}
 .tk-day td.c,.tk-day th.c{text-align:center}
@@ -732,7 +736,7 @@ const canEdit=p=>!p||(acc(p).view&&acc(p).edit);
 // the site of a record: the employee's site, the memo's addressee, or none (company-wide, always shown)
 function siteOf(c,r){
   if(c==='employees')return r.client||'';
-  if(c==='memos'){if(r.toType==='client')return r.toValue||'';if(r.toType==='employee'){const e=EMP[r.toValue];return e?e.client||'':null}return null}
+  if(c==='memos'){if(r.toType==='client')return r.toValue||'';if(r.toType==='custom'){const ss=new Set((r.toIds||[]).map(i=>EMP[i]?EMP[i].client||'':''));return ss.size===1?[...ss][0]:null}if(r.toType==='employee'){const e=EMP[r.toValue];return e?e.client||'':null}return null}
   if(r.client)return r.client;
   const e=r.employeeId&&EMP[r.employeeId];return e?e.client||'':null;
 }
@@ -886,8 +890,15 @@ const MEMO_CATS={disc:{route:'memos',name:'DA Memo',ui:'memo',act:'issue-memo',n
   hol:{route:'cmemos',name:'Holiday Advisory',ui:'hol',act:'issue-hol',new:'New Holiday Advisory'}};
 const memoCat=m=>m.cat||(m.type===EOP_TYPE||DISC_TYPES.includes(m.type)?'disc':HOL_TYPES.includes(m.type)?'hol':'co');
 const isOffice=e=>!!e&&e.client===OFFICE;
-function recGroup(m){if(m.toType==='employee')return isOffice(EMP[m.toValue])?'GBMA office staff':'Deployed employee';if(m.toType==='all')return'All employees';return m.toType==='office'||m.toType==='department'?'GBMA office staff':'Deployed employees'}
-function memoTo(m){if(m.toType==='office')return'All GBMA Office Staff';if(m.toType==='deployed')return'All Deployed Employees';if(m.toType==='all')return'All Employees';if(m.toType==='solo')return'All Solo Parent Employees';if(m.toType==='client')return`All staff deployed at ${m.toValue}`;if(m.toType==='department')return`${m.toValue} Department`;return fullName(EMP[m.toValue])}
+/* Who a memo is for: its group without the people removed from it (m.exclude), or the people picked one by one
+   (toType 'custom', m.toIds). supabase/functions/hris-me (isFor) uses the same rules for the Employee page. */
+const inMemoGroup=(m,e)=>{const t=m.toType,v=m.toValue;return t==='custom'?(m.toIds||[]).includes(e.id):t==='employee'?v===e.id:t==='all'||(t==='solo'?!!e.soloParent:t==='deployed'?!isOffice(e):t==='office'?isOffice(e):t==='department'?isOffice(e)&&!!v&&deptKey(v)===deptKey(e.department):t==='client'?!!e.client&&v===e.client:false)};
+const memoFor=(m,e)=>inMemoGroup(m,e)&&(m.toType==='employee'||m.toType==='custom'||!(m.exclude||[]).includes(e.id));
+const memoPeople=m=>S.employees.filter(e=>isActive(e)&&memoFor(m,e)).sort(sortName);
+const okEmail=v=>/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(String(v||'').trim());
+const memoEmails=m=>[...new Map(memoPeople(m).filter(e=>okEmail(e.email)).map(e=>[e.email.trim().toLowerCase(),e.email.trim()])).values()];
+function recGroup(m){if(m.toType==='custom'){const l=(m.toIds||[]).map(i=>EMP[i]);return l.length&&l.every(isOffice)?'GBMA office staff':l.length&&!l.some(isOffice)?'Deployed employees':'Selected employees'}if(m.toType==='employee')return isOffice(EMP[m.toValue])?'GBMA office staff':'Deployed employee';if(m.toType==='all')return'All employees';return m.toType==='office'||m.toType==='department'?'GBMA office staff':'Deployed employees'}
+function memoTo(m,all){if(m.toType==='custom'){const n=(m.toIds||[]).map(i=>fullName(EMP[i]));return!n.length?'Selected employees':all||n.length<4?n.join(', '):`${n.slice(0,2).join(', ')} and ${n.length-2} others`}if(m.toType==='office')return'All GBMA Office Staff';if(m.toType==='deployed')return'All Deployed Employees';if(m.toType==='all')return'All Employees';if(m.toType==='solo')return'All Solo Parent Employees';if(m.toType==='client')return`All staff deployed at ${m.toValue}`;if(m.toType==='department')return`${m.toValue} Department`;return fullName(EMP[m.toValue])}
 function evalQueue(days){
   const t=today(),out=[];
   S.employees.filter(isProb).forEach(e=>{const ms=milestones(e);if(!ms)return;
@@ -3232,7 +3243,7 @@ function memoPage(cat){
   const types=cat==='disc'?DISC_TYPES.concat([EOP_TYPE]):cat==='co'?CO_TYPES.concat(HOL_TYPES.filter(t=>all.some(m=>m.type===t))):HOL_TYPES;
   if(cat==='disc')return daPage(all);
   let list=all.filter(m=>inT(m,f.tab)&&(!f.type||m.type===f.type));
-  if(q)list=list.filter(m=>[m.no,m.subject,m.body,memoTo(m),m.type,m.event&&m.event.name].join(' ').toLowerCase().includes(q));
+  if(q)list=list.filter(m=>[m.no,m.subject,m.body,memoTo(m,1),m.type,m.event&&m.event.name].join(' ').toLowerCase().includes(q));
   list.sort(hol&&f.tab==='Upcoming'?(a,b)=>holDay(a)<holDay(b)?-1:1:memoSort);
   const sub={disc:'Memos about employee violations and disciplinary actions: Notice to Explain, written warnings and notices of decision. Open cases stay on the Open tab until acknowledged or closed.',
     co:'Official announcements, company policies and general instructions to employees.',
@@ -3278,7 +3289,7 @@ function daPage(all){
   }
   const ST=['All','Open','Draft','Acknowledged','Closed'];const st=ST.includes(f.tab)?f.tab:'All';
   let list=all.filter(m=>daPartOf(m)===part&&inTab(m,st));
-  if(q)list=list.filter(m=>[m.no,m.subject,m.body,memoTo(m),m.type].join(' ').toLowerCase().includes(q));
+  if(q)list=list.filter(m=>[m.no,m.subject,m.body,memoTo(m,1),m.type].join(' ').toLowerCase().includes(q));
   list.sort(memoSort);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-memo-q','memo.q',f.q,'Search memo no., subject, employee')}
     <label class="sr" for="f-memo-tab">Status</label><select id="f-memo-tab" data-filter="memo.tab">${ST.map(t=>`<option value="${t}" ${t===st?'selected':''}>${t==='All'?'All statuses':t} (${all.filter(m=>daPartOf(m)===part&&inTab(m,t)).length})</option>`).join('')}</select></div>`;
@@ -4781,11 +4792,11 @@ function memoTitle(m){const cat=memoCat(m);return cat==='disc'?m.type.toUpperCas
 function memoDoc(m){
   if(m.type===EOP_TYPE)return eopDoc(m);
   return`<article class="memo-doc">${LETTERHEAD.startsWith('data:')?`<img class="lh-memo" src="${LETTERHEAD}" alt="Golden Bear Manpower Agency letterhead">`:`<div class="memo-org">GOLDEN BEAR MANPOWER AGENCY</div>`}<div class="memo-title">${esc(memoTitle(m))}</div>
-    <dl class="memo-meta"><dt>Memo No.</dt><dd>${esc(m.no||'Assigned on save')}</dd><dt>To</dt><dd>${esc(memoTo(m))}</dd><dt>From</dt><dd>${esc(m.from)}</dd><dt>Date</dt><dd>${fmt(m.issuedOn)}</dd><dt>Re</dt><dd>${esc(m.subject)}</dd></dl>
+    <dl class="memo-meta"><dt>Memo No.</dt><dd>${esc(m.no||'Assigned on save')}</dd><dt>To</dt><dd>${esc(memoTo(m,1))}</dd><dt>From</dt><dd>${esc(m.from)}</dd><dt>Date</dt><dd>${fmt(m.issuedOn)}</dd><dt>Re</dt><dd>${esc(m.subject)}</dd></dl>
     <div class="memo-body">${esc(m.body)}</div>
     ${m.type==='Notice to Explain'&&m.responseDue?`<p class="memo-note">Please submit your written explanation on or before <b>${fmt(m.responseDue)}</b>.</p>`:''}</article>`;
 }
-function memoText(m){if(m.type===EOP_TYPE)return eopText(m);return`${memoTitle(m)}\n\nMemo No.: ${m.no}\nTo: ${memoTo(m)}\nFrom: ${m.from}\nDate: ${fmt(m.issuedOn)}\nRe: ${m.subject}\n\n${m.body}${m.type==='Notice to Explain'&&m.responseDue?`\n\nPlease submit your written explanation on or before ${fmt(m.responseDue)}.`:''}`}
+function memoText(m){if(m.type===EOP_TYPE)return eopText(m);return`${memoTitle(m)}\n\nMemo No.: ${m.no}\nTo: ${memoTo(m,1)}\nFrom: ${m.from}\nDate: ${fmt(m.issuedOn)}\nRe: ${m.subject}\n\n${m.body}${m.type==='Notice to Explain'&&m.responseDue?`\n\nPlease submit your written explanation on or before ${fmt(m.responseDue)}.`:''}`}
 
 /* ---------------- holiday advisory templates (Philippine holiday pay rules) ---------------- */
 function longDate(s){return s?parse(s).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'[date]'}
@@ -4972,8 +4983,8 @@ function discRecord(e){
 }
 
 /* ---------------- memo form (all three kinds) ---------------- */
-const MEMO_TO={co:[['all','All employees'],['office','All GBMA office staff'],['department','A GBMA department'],['deployed','All deployed employees'],['client','Deployed employees at a client'],['solo','Solo parent employees'],['employee','A specific employee']],
-  hol:[['all','All employees'],['office','All GBMA office staff'],['deployed','All deployed employees'],['client','Deployed employees at a client']]};
+const MEMO_TO={co:[['all','All employees'],['office','All GBMA office staff'],['department','A GBMA department'],['deployed','All deployed employees'],['client','Deployed employees at a client'],['solo','Solo parent employees'],['custom','Selected employees (choose one or more)'],['employee','A specific employee']],
+  hol:[['all','All employees'],['office','All GBMA office staff'],['deployed','All deployed employees'],['client','Deployed employees at a client'],['custom','Selected employees (choose one or more)']]};
 function memoForm(cat,id,presetType,empId){
   if(cat==='disc')return discForm(id,presetType,empId);
   const C=MEMO_CATS[cat],types=cat==='disc'?DISC_TYPES:cat==='co'?CO_TYPES:HOL_TYPES;
@@ -4989,6 +5000,7 @@ function memoForm(cat,id,presetType,empId){
     ${cat==='disc'?`<div class="field"><label for="mf-tov">Employee <span class="req" aria-hidden="true">*</span></label><select id="mf-tov" name="toValue" required>${empOpts(m.toValue,!!id)}</select></div>`
       :field({id:'mf-tot',name:'toType',label:'Send to',type:'select',req:1,opts:MEMO_TO[cat],value:m.toType,blank:false})+`<div class="field" id="mf-tov-wrap"></div>`}
     ${field({id:'mf-from',name:'from',label:'From',req:1,value:m.from})}
+    ${cat==='disc'?'':`<div class="field full" id="mf-rcp" hidden></div>`}
     ${cat==='disc'?`<div class="field" id="mf-due-wrap">${field({id:'mf-due',name:'responseDue',label:'Written explanation due',type:'date',value:m.responseDue||addDays(m.issuedOn,5),help:'At least 5 calendar days from receipt.'}).replace(/^<div class="field ">|<\/div>$/g,'')}</div>`:''}
     </div>
     ${cat==='hol'?`<fieldset style="margin-top:12px"><legend>Holiday details</legend><div class="fg">
@@ -5007,17 +5019,42 @@ function memoForm(cat,id,presetType,empId){
       const w=f.querySelector('#mf-tov-wrap'),dw=f.querySelector('#mf-due-wrap');
       const toVal=()=>{const x=f.querySelector('[name="toValue"]');return x?x.value:''};
       const read=()=>{const v={...m,cat,type:f.type.value,issuedOn:f.issuedOn.value,from:f.from.value,subject:f.subject.value,body:f.body.value,
-        toType:cat==='disc'?'employee':f.toType.value,toValue:toVal(),responseDue:f.responseDue?f.responseDue.value:''};v.no=previewNo(v,m);return v};
+        toType:cat==='disc'?'employee':f.toType.value,toValue:toVal(),toIds:f._ids||[],exclude:f._out||[],responseDue:f.responseDue?f.responseDue.value:''};v.no=previewNo(v,m);return v};
       const pv=()=>{f.querySelector('#mf-prev').innerHTML=memoDoc(read())};
+      /* Recipients: everyone the memo goes to, with their email. X takes a person off; under "Selected employees" the search adds people. */
+      const rc=f.querySelector('#mf-rcp');f._ids=[...(m.toIds||[])];f._out=[...(m.exclude||[])];
+      const card=(e,act,label,i)=>`<div class="rcp ${act==='back'?'off':''}"><div><div class="nm">${esc(fullName(e))}</div><div class="em">${okEmail(e.email)?esc(e.email):'No email in the 201 file'}</div></div>${act?`<button type="button" class="icon-btn" data-rcp="${act}" data-id="${e.id}" aria-label="${label} ${esc(fullName(e))}" title="${label}">${ic(i)}</button>`:''}</div>`;
+      const drawList=()=>{const t=f.toType.value,v={toType:t,toValue:toVal(),toIds:f._ids,exclude:f._out},cu=t==='custom';
+        const q=rc.querySelector('#mf-rq').value.trim().toLowerCase(),hit=e=>!q||[fullName(e),e.lastName+', '+e.firstName,e.email,e.empNo,e.client].join(' ').toLowerCase().includes(q);
+        const on=cu?f._ids.map(i=>EMP[i]).filter(Boolean):memoPeople(v),off=cu?[]:memoPeople({...v,exclude:[]}).filter(e=>f._out.includes(e.id));
+        const none=on.filter(e=>!okEmail(e.email)).length,show=cu?on:on.filter(hit),add=cu&&q?S.employees.filter(e=>isActive(e)&&!f._ids.includes(e.id)&&hit(e)).sort(sortName):[];
+        const grid=x=>`<div class="rcp-list">${x}</div>`,note=x=>`<p class="help" style="margin:8px 0 0">${x}</p>`;
+        rc.querySelector('#mf-rl').innerHTML=(cu&&q?(add.length?grid(add.slice(0,12).map(e=>card(e,'add','Add','plus')).join(''))+(add.length>12?note(`${add.length-12} more. Type more of the name.`):''):note('No other active employee matches.')):'')
+          +`<p style="margin:10px 0 0;font-weight:700" aria-live="polite">${on.length} recipient${on.length===1?'':'s'}${none?` <span style="font-weight:400;color:var(--muted)">· ${none} without an email</span>`:''}</p>`
+          +(show.length?grid(show.map(e=>card(e,t==='employee'?'':'x','Remove','x')).join('')):note(cu?'Search for a name above, then click + to add them.':on.length?'No recipient matches.':'Nobody will receive this memo.'))
+          +(off.length?`<p style="margin:10px 0 0;font-weight:700">Removed (${off.length})</p>`+grid(off.map(e=>card(e,'back','Put back','plus')).join('')):'')};
+      const drawRcp=()=>{if(!rc)return;const t=f.toType.value;rc.hidden=['department','client','employee'].includes(t)&&!toVal();if(rc.hidden){rc.innerHTML='';return}
+        rc.innerHTML=`<label for="mf-rq" ${t==='employee'?'hidden':''}>${t==='custom'?'Add employees <span class="req" aria-hidden="true">*</span>':'Recipients'}</label><input id="mf-rq" type="search" autocomplete="off" placeholder="${t==='custom'?'Type a name, ID number or client':'Find a recipient'}" ${t==='employee'?'hidden':''}><div id="mf-rl"></div>`;drawList()};
+      if(rc){
+        rc.addEventListener('input',ev=>{ev.stopPropagation();drawList()});
+        rc.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.id==='mf-rq')ev.preventDefault()});
+        rc.addEventListener('click',ev=>{const b=ev.target.closest('[data-rcp]');if(!b)return;const i=b.dataset.id,a=b.dataset.rcp,cu=f.toType.value==='custom',q=rc.querySelector('#mf-rq');
+          const tops=[...rc.querySelectorAll('.rcp-list')].map(x=>x.scrollTop),n=tops.length;
+          if(a==='add'){f._ids.push(i);q.value=''}else if(a==='back')f._out=f._out.filter(x=>x!==i);else if(cu)f._ids=f._ids.filter(x=>x!==i);else f._out.push(i);
+          rc.querySelectorAll('.ferr').forEach(x=>x.remove());q.removeAttribute('aria-invalid');
+          drawList();if(a!=='add')rc.querySelectorAll('.rcp-list').forEach((x,k)=>{if(k<n)x.scrollTop=tops[k]});q.focus({preventScroll:true});pv()});
+        w.addEventListener('change',()=>{f._out=[];drawRcp()});
+      }
       const drawTo=()=>{if(!w)return;const t=f.toType.value,cur=toVal()||m.toValue;w.hidden=false;
         if(t==='department')w.innerHTML=`<label for="mf-tov">Department <span class="req" aria-hidden="true">*</span></label><select id="mf-tov" name="toValue" required><option value="">Select</option>${depts.map(d=>`<option ${d===cur?'selected':''}>${esc(d)}</option>`).join('')}</select>`;
         else if(t==='client')w.innerHTML=`<label for="mf-tov">Client company <span class="req" aria-hidden="true">*</span></label><select id="mf-tov" name="toValue" required><option value="">Select</option>${CLIENTS.filter(c=>c!==OFFICE).map(d=>`<option ${d===cur?'selected':''}>${esc(d)}</option>`).join('')}</select>`;
         else if(t==='employee')w.innerHTML=`<label for="mf-tov">Employee <span class="req" aria-hidden="true">*</span></label><select id="mf-tov" name="toValue" required>${empOpts(cur,!!id)}</select>`;
-        else{const n=S.employees.filter(e=>isActive(e)&&(t==='all'||(t==='office'?isOffice(e):!isOffice(e)&&(t!=='solo'||e.soloParent)))).length;w.innerHTML=`<p class="help" style="margin:0">${n} active employee${n===1?'':'s'}.</p>`}};
+        else{w.innerHTML='';w.hidden=true}
+        drawRcp()};
       const drawType=()=>{if(dw)dw.hidden=f.type.value!=='Notice to Explain';
         if(cat==='hol'){const work=f.type.value==='Holiday Work Schedule';f.evKind.closest('.field').hidden=!work;f.evSchedule.closest('.field').hidden=!work}};
       const fill=()=>{const where=f.toType.value==='client'?toVal():'';const t=holidayTemplate(f.type.value,{name:f.evName.value.trim(),date:f.evDate.value,kind:f.evKind.value,schedule:f.evSchedule.value.trim(),basis:f.evBasis.value.trim()},where);f.subject.value=t.subject;f.body.value=t.body;pv()};
-      if(f.toType)f.toType.addEventListener('change',()=>{w.innerHTML='';drawTo()});
+      if(f.toType)f.toType.addEventListener('change',()=>{w.innerHTML='';f._out=[];drawTo()});
       f.type.addEventListener('change',()=>{drawType();if(f.type.value==='Notice to Explain'&&!f.body.value.trim())f.body.value=NTE_TEMPLATE;if(cat==='hol'&&f.evName.value.trim()&&f.evDate.value)fill()});
       f.issuedOn.addEventListener('change',()=>{if(f.issuedOn.value&&f.responseDue)f.responseDue.value=addDays(f.issuedOn.value,5)});
       if(cat==='hol'){f.querySelector('#mf-fill').onclick=fill;['evName','evDate','evKind','evSchedule','evBasis'].forEach(n=>f[n].addEventListener('change',()=>{if(f.evName.value.trim()&&f.evDate.value&&(!f.body.value.trim()||f.body.dataset.auto))fill(),f.body.dataset.auto='1'}));f.body.addEventListener('input',()=>{delete f.body.dataset.auto})}
@@ -5029,6 +5066,9 @@ function memoForm(cat,id,presetType,empId){
       ['type','issuedOn','from','subject','body'].forEach(k=>o[k]=String(fd.get(k)||'').trim());
       o.cat=cat;o.toType=cat==='disc'?'employee':String(fd.get('toType'));
       o.toValue=['employee','department','client'].includes(o.toType)?String(fd.get('toValue')||''):'';
+      delete o.toIds;delete o.exclude;
+      if(cat!=='disc'){if(o.toType==='custom')o.toIds=[...f._ids];else if(o.toType!=='employee'&&f._out.length)o.exclude=[...f._out];
+        if((o.toIds||o.exclude)&&!(o.toIds?o.toIds.length:memoPeople(o).length)){setErr(f.querySelector('#mf-rq'),o.toIds?'Add at least one employee.':'Everyone was removed. Put back at least one recipient.');return false}}
       o.responseDue=o.type==='Notice to Explain'?String(fd.get('responseDue')||''):'';
       if(o.type==='Notice to Explain'&&o.responseDue&&diff(o.issuedOn,o.responseDue)<5){setErr(f.querySelector('#mf-due'),'Give the employee at least 5 calendar days to explain.');return false}
       o.event=cat==='hol'?{name:String(fd.get('evName')||'').trim(),date:String(fd.get('evDate')||''),kind:o.type==='Holiday Work Schedule'?String(fd.get('evKind')||''):o.type==='Regular Holiday'?'Regular holiday':'Special non-working day',schedule:o.type==='Holiday Work Schedule'?String(fd.get('evSchedule')||'').trim():'',basis:String(fd.get('evBasis')||'').trim()}:null;
@@ -5042,15 +5082,26 @@ function viewMemo(id){
   const btn=(i,l,c='ghost')=>`<button type="button" class="btn ${c}" id="${i}" data-write>${l}</button>`;
   openModal({title:`${esc(m.no)} · ${esc(m.type)}`,wide:1,
     body:`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="chip">${ic(hol?'cal':'memo')}${esc(MEMO_CATS[cat].name)} · ${esc(recGroup(m))}</span>${hol?(m.event&&m.event.date?`<span class="chip info">${ic('cal')}Holiday ${fmt(m.event.date)}</span>`:''):statusChip(m.status)}${sampleChip(m)}${m.sentAt?`<span class="chip ok">${ic('check')}Sent to employee's account ${fmtTs(m.sentAt)}</span>`:''}${m.ackAt?`<span class="chip ok">${ic('check')}Employee acknowledged on the employee page ${fmtTs(m.ackAt)}</span>`:''}${m.statusAt?`<span class="help" style="color:var(--muted)">Updated ${fmtTs(m.statusAt)} by ${uname(m.statusBy)}</span>`:''}</div>
+    ${cat==='disc'?'':(()=>{const l=memoPeople(m),x=(m.exclude||[]).length;return`<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">${l.length} recipient${l.length===1?'':'s'}${x?` · ${x} removed from the group`:''}</summary><div class="rcp-list">${l.map(e=>`<div class="rcp"><div><div class="nm">${esc(fullName(e))}</div><div class="em">${okEmail(e.email)?esc(e.email):'No email in the 201 file'}</div></div></div>`).join('')}</div></details>`})()}
     ${m.acks&&Object.keys(m.acks).length?`<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">${ic('check')} Acknowledged on the employee page by ${Object.keys(m.acks).length} employee${Object.keys(m.acks).length===1?'':'s'}</summary><div class="rows" style="margin-top:6px">${Object.entries(m.acks).sort((a,b)=>a[1]<b[1]?-1:1).map(([eid,at])=>`<div class="row"><div class="grow"><span class="nm">${esc(EMP[eid]?fullName(EMP[eid]):'Former employee')}</span><div class="meta">${esc(EMP[eid]?EMP[eid].client||'':'')}</div></div><span class="dt">${fmtTs(at)}</span></div>`).join('')}</div></details>`:''}
     ${m.status==='Draft'?`<div class="banner">${ic('info')}<span class="grow">This notice has not been sent. Review it, then click <b>Send to employee</b>.</span></div>`:''}
     ${memoDoc(m)}`,
     foot:m.status==='Draft'
       ?`<button type="button" class="btn ghost left" data-close>Close</button>${btn('vm-del',ic('trash')+'Delete','bad-ghost')}${btn('vm-edit',ic('edit')+'Review & edit')}${btn('vm-send','Send to employee','ok')}`
-      :`<button type="button" class="btn ghost left" id="vm-copy">${ic('copy')}Copy text</button>${btn('vm-del',ic('trash')+'Delete','bad-ghost')}${btn('vm-edit',ic('edit')+'Edit')}${m.type==='Notice to Explain'&&m.status!=='Closed'?btn('vm-decide','Issue Notice of Decision',''):''}${hol?'':(m.status==='Open'?btn('vm-ack','Mark acknowledged'):'')+(m.status!=='Closed'?btn('vm-close',cat==='disc'?'Close case':'Close',''):btn('vm-reopen',cat==='disc'?'Reopen case':'Reopen'))}`,
+      :`<button type="button" class="btn ghost left" id="vm-copy">${ic('copy')}Copy text</button>${cat==='disc'?'':btn('vm-mail',ic('send')+'Email recipients')}${btn('vm-del',ic('trash')+'Delete','bad-ghost')}${btn('vm-edit',ic('edit')+'Edit')}${m.type==='Notice to Explain'&&m.status!=='Closed'?btn('vm-decide','Issue Notice of Decision',''):''}${hol?'':(m.status==='Open'?btn('vm-ack','Mark acknowledged'):'')+(m.status!=='Closed'?btn('vm-close',cat==='disc'?'Close case':'Close',''):btn('vm-reopen',cat==='disc'?'Reopen case':'Reopen'))}`,
     onOpen:f=>{
       const on=(s,fn)=>{const el=f.querySelector(s);if(el)el.onclick=fn};
       on('#vm-copy',async()=>{const txt=memoText(m);try{await navigator.clipboard.writeText(txt);toast('Memo text copied.')}catch(e){const b=f.querySelector('.memo-doc');const r=document.createRange();r.selectNodeContents(b);const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Text selected. Press Ctrl+C to copy.')}});
+      /* Gmail opens with the memo and the recipients filled in (Bcc, so they do not see each other's address); the user clicks Send.
+         A list too long for a link is copied instead, to paste in Bcc. */
+      on('#vm-mail',async()=>{const to=memoEmails(m),miss=memoPeople(m).filter(e=>!okEmail(e.email)).length;if(!to.length)return toast('No recipient has an email in the 201 file.',{kind:'bad'});
+        const base='https://mail.google.com/mail/?view=cm&fs=1',su='&su='+encodeURIComponent(`${m.no} - ${m.subject}`),body='&body='+encodeURIComponent(memoText(m)),bcc=(to.length>1?'&bcc=':'&to=')+encodeURIComponent(to.join(','));
+        const no=miss?` ${miss} recipient${miss===1?' has':'s have'} no email.`:'',fits=s=>s.length<=7500;let url=base+bcc+su+body,msg='Gmail opened. Check it, then click Send.';
+        const copy=async(txt,what)=>{try{await navigator.clipboard.writeText(txt);return true}catch(e){toast(`Could not copy the ${what}. Click the page and try again.`,{kind:'bad'});return false}};
+        if(!fits(url)){if(fits(base+su+body)){if(!await copy(to.join(', '),'emails'))return;url=base+su+body;msg=`${to.length} emails copied. Paste them in Bcc in Gmail.`}
+          else if(fits(base+bcc+su)){if(!await copy(memoText(m),'memo'))return;url=base+bcc+su;msg='The memo is long, so it was copied. Paste it in the Gmail message.'}
+          else{if(!await copy(to.join(', '),'emails'))return;url=base+su;msg=`${to.length} emails copied. Paste them in Bcc, then use Copy text here for the message.`}}
+        window.open(url,'_blank','noopener');toast(msg+no)});
       const setS=st=>async()=>{const prev=clone(m);await save('memos',{...clone(m),status:st,statusAt:new Date().toISOString(),statusBy:MEID});MD.close();toast(`${m.no} marked ${st.toLowerCase()}.`,{undo:()=>save('memos',prev)})};
       on('#vm-decide',()=>discForm(null,'Notice of Decision',m.toValue,m.id));
       on('#vm-ack',setS('Acknowledged'));on('#vm-close',setS('Closed'));on('#vm-reopen',setS('Open'));
@@ -5206,7 +5257,7 @@ function renderDrawer(){
   }else{
     const lv=S.leaves.filter(l=>l.employeeId===e.id).sort((a,b)=>a.from<b.from?1:-1);
     const pm=S.permits.filter(p=>p.employeeId===e.id).sort((a,b)=>a.date<b.date?1:-1);
-    const mm=S.memos.filter(m=>(m.toType==='employee'&&m.toValue===e.id)||m.toType==='all'||(m.toType==='solo'&&e.soloParent)||(m.toType==='deployed'&&!isOffice(e))||(m.toType==='office'&&isOffice(e))||(m.toType==='department'&&isOffice(e)&&deptKey(m.toValue)===deptKey(e.department))||(m.toType==='client'&&e.client&&m.toValue===e.client)).sort((a,b)=>a.issuedOn<b.issuedOn?1:-1);
+    const mm=S.memos.filter(m=>memoFor(m,e)).sort((a,b)=>a.issuedOn<b.issuedOn?1:-1);
     const used=lv.filter(l=>l.status==='Approved'&&(l.from||'').startsWith(String(new Date().getFullYear()))).reduce((s,l)=>s+(l.days||0),0);
     const attM=today().slice(0,7),attPrev=(()=>{const d=parse(attM+'-01');d.setMonth(d.getMonth()-1);return iso(d).slice(0,7)})();
     const attLine=(m,s)=>`<button class="row" data-act="att-edit" data-id="${e.id}" data-k="${m}"><div class="grow"><span class="nm">${fmtMonth(m)}</span><div class="meta">${s.present} present · ${s.late} late (${hm(s.lateMin)}) · ${s.ut} undertime · ${s.absent} absent · ${s.leave} leave${s.norecord?` · ${s.norecord} no record`:''}</div></div>${s.perfect?`<span class="chip ok">${ic('award')}Perfect</span>`:s.late>3?`<span class="chip bad">${s.late} lates</span>`:s.ut>3?`<span class="chip warn">${s.ut} undertime</span>`:''}</button>`;
