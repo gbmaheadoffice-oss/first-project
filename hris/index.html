@@ -3868,8 +3868,10 @@ function impPick(v,list){
   const k=impKey(v);if(!k)return'';
   return list.find(x=>impKey(x)===k)||(k.length>=3&&list.find(x=>impKey(x).startsWith(k)))||(k.length>=4&&list.find(x=>impKey(x).includes(k)))||null;
 }
+/* Short names GBMA uses for a client, besides its full name and site code */
+const IMP_CLIENT={NERE:'Newly Ever Rise Electronics',NEWLYEVERISE:'Newly Ever Rise Electronics',PPCORP:'Paintplas Corporation'};
 function impClient(v){
-  const k=impKey(v);if(!k)return'';
+  const k=impKey(v);if(!k)return'';if(IMP_CLIENT[k])return IMP_CLIENT[k];
   return CLIENTS.find(c=>impKey(c)===k||impKey(siteCode(c))===k)||(k.length>=4&&CLIENTS.find(c=>impKey(c).startsWith(k)))||null;
 }
 function impStatus(v){
