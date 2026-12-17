@@ -3685,7 +3685,7 @@ function empColumns(){
     ['POSITION',e=>e.position],['DEPARTMENT/SECTION',e=>e.department],
     ['LAST NAME',e=>e.lastName+(e.suffix?' '+e.suffix:'')],['FIRST NAME',e=>e.firstName],['MIDDLE NAME',e=>e.middleName],
     ['DATE OF BIRTH',e=>e.birthDate],['PLACE OF BIRTH',e=>e.birthPlace],['CIVIL STATUS',e=>e.civilStatus],['NATIONALITY',e=>e.nationality],['RELIGION',e=>e.religion],
-    ['PRESENT ADDRESS',e=>e.address],['PERMANENT ADDRESS',e=>e.permanentAddress],['EMPLOYEE CONTACT NUMBER',e=>e.mobile],
+    ['PRESENT ADDRESS',e=>e.address],['PERMANENT ADDRESS',e=>e.permanentAddress],['EMPLOYEE CONTACT NUMBER',e=>e.mobile],['EMAIL ADDRESS',e=>e.email],
     ['EDUCATIONAL ATTAINMENT',e=>e.education],['SCHOOL GRADUATED',e=>e.school],['COURSE',e=>e.course],
     ['CONTACT PERSON',e=>e.emergencyName],['CONTACT NUMBER',e=>e.emergencyPhone],['RELATIONSHIP',e=>e.emergencyRelation],
     ['SSS',e=>e.sss],['TIN',e=>e.tin],['PHIC',e=>e.philhealth],['HDMF',e=>e.pagibig],['HDMF TRACKING NUMBER',e=>e.hdmfTracking],
@@ -3701,7 +3701,7 @@ function empColumns(){
   ];
   /* Additional HRIS details */
   const extra=[
-    ['Plant / Branch / Area',e=>e.site],['Allowance Details',e=>e.allowanceNote],['Sex',e=>e.gender],['Age',e=>e.birthDate?Math.floor(diff(e.birthDate,today())/365.25):''],['Email',e=>e.email],['No. of Dependents',e=>e.dependents],
+    ['Plant / Branch / Area',e=>e.site],['Allowance Details',e=>e.allowanceNote],['Sex',e=>e.gender],['Age',e=>e.birthDate?Math.floor(diff(e.birthDate,today())/365.25):''],['No. of Dependents',e=>e.dependents],
     ['Shift Start',e=>e.shiftStart||ATTSET.start],['Shift End',e=>e.shiftEnd||ATTSET.end],
     ['Bank',e=>e.bank&&e.bank.accountNo?BANK:''],['Account Name',e=>e.bank&&e.bank.accountName],['AUB Account No.',e=>e.bank&&e.bank.accountNo],
     ['Solo Parent',e=>yn(e.soloParent)],['Solo Parent ID No.',e=>e.soloParent?e.soloParentId:''],['Solo Parent ID Valid Until',e=>e.soloParent?e.soloParentValidUntil:''],
@@ -3787,6 +3787,7 @@ const IMP_COLS=[
   ['PRESENT ADDRESS','address','addr','House no. and street, Barangay, City / Municipality, Province, separated by commas.','123 Rizal St., Brgy. San Roque, Antipolo City, Rizal'],
   ['PERMANENT ADDRESS','permanentAddress','addr','Same format. Blank = same as present address.',''],
   ['EMPLOYEE CONTACT NUMBER','mobile','id','','0917 123 4567'],
+  ['EMAIL ADDRESS','email','text','The employee’s own email. Company memos can be emailed here.','juan.delacruz@gmail.com'],
   ['EDUCATIONAL ATTAINMENT','education','pickfree','','High school graduate',0,['Elementary graduate','High school graduate','Senior high school graduate','Vocational / TESDA','College level','College graduate','Post-graduate']],
   ['SCHOOL GRADUATED','school','text','','San Roque National High School'],
   ['COURSE','course','text','Course or strand','TVL - ICT'],
@@ -3827,7 +3828,7 @@ const IMP_COLS=[
 const IMP_TPL=IMP_COLS.length;
 /* Also understood when HR adds these columns (they are in the 201 form and the full export) */
 IMP_COLS.push(
-  ['SUFFIX','suffix','text'],['SEX','gender','pick','','',0,['Male','Female']],['EMAIL','email','text'],['NO. OF DEPENDENTS','dependents','int'],
+  ['SUFFIX','suffix','text'],['SEX','gender','pick','','',0,['Male','Female']],['NO. OF DEPENDENTS','dependents','int'],
   ['PLANT / BRANCH / AREA','site','text'],['SHIFT START','shiftStart','time'],['SHIFT END','shiftEnd','time'],['ALLOWANCE DETAILS','allowanceNote','text'],
   ['SEPARATION DETAILS','separationDetails','text'],['ELIGIBLE FOR REHIRE','rehireEligible','pick','','',0,['Yes','No']],
   ['BLOCKLIST REASON','blocklistReason','pick','','',0,BL_REASONS],['BLOCKLIST DATE','blocklistDate','date'],['BLOCKLIST DETAILS','blocklistDetails','text'],
@@ -3838,7 +3839,7 @@ IMP_COLS.push(
 const impKey=s=>String(s==null?'':s).toUpperCase().replace(/\(.*?\)/g,'').replace(/[^A-Z0-9]/g,'');
 /* Other header spellings HR may use */
 const IMP_ALIAS={EMPLOYEENO:'empNo',EMPNO:'empNo',IDNO:'empNo',CLIENT:'client',CLIENTCOMPANY:'client',SITECLIENT:'client',GENDER:'gender',BIRTHDATE:'birthDate',BIRTHDAY:'birthDate',
-  MOBILE:'mobile',CONTACTNO:'mobile',MOBILENUMBER:'mobile',PHILHEALTH:'philhealth',PAGIBIG:'pagibig',PAGIBIGMIDNO:'pagibig',SSSNO:'sss',DEPARTMENT:'department',SECTION:'department',
+  EMAIL:'email',EMAILADD:'email',MOBILE:'mobile',CONTACTNO:'mobile',MOBILENUMBER:'mobile',PHILHEALTH:'philhealth',PAGIBIG:'pagibig',PAGIBIGMIDNO:'pagibig',SSSNO:'sss',DEPARTMENT:'department',SECTION:'department',
   COURSESTRAND:'course',EMPLOYMENTTYPE:'employmentType',EMERGENCYCONTACT:'emergencyName',AUBACCOUNTNAME:'bankAccountName',ACCOUNTNO:'bankAccountNo',AUBACCOUNTNUMBER:'bankAccountNo',
   ALLOWANCE:'allowance',REASONFORSEPARATION:'separationReason',BARANGAYCLEARANCE:'doc_brgy',POLICENBI:'doc_police',PSA:'doc_psa',DEPENDENTSBIRTHCERTIFICATE:'doc_dependents'};
 const IMP_TYPE_ALIAS={PROBI:'Probationary',PROB:'Probationary',REG:'Regular',CONTRACT:'Contractual',PROJECT:'Project-based',PROJECTBASED:'Project-based'};
@@ -3922,6 +3923,7 @@ function impParse(X,wb){
       else{out=String(v).trim();if(kind==='id'&&typeof v==='number'){out=String(v);if((key==='mobile'||key==='emergencyPhone')&&/^9\d{9}$/.test(out))out='0'+out}}
       vals[key]=out});
     if(vals.bankAccountNo!=null){vals.bankAccountNo=String(vals.bankAccountNo).replace(/[\s-]/g,'');if(!/^\d{10,16}$/.test(vals.bankAccountNo)){errs.push('AUB ACCOUNT NO.: use 10 to 16 digits only');delete vals.bankAccountNo}}
+    if(vals.email&&!okEmail(vals.email))warn.push(`EMAIL ADDRESS “${vals.email}” does not look like an email; saved as typed`);
     rows.push({row:hi+i+2,vals,errs,warn});
   });
   return{rows,sheet:name};
