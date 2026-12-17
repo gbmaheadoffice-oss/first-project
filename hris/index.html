@@ -3683,7 +3683,7 @@ function empColumns(){
     ['5TH MONTH EVALUATION',evTxt('m5')],['RESULT/RECOMMENDATION (5TH)',ev('m5',r=>r.recommendation)],
     ['RECOMMENDATION',e=>overallRec(e)],['EMPLOYMENT STATUS',e=>e.employmentType],['BIOMETRIC ID NO.',e=>e.biometricId],
     ['POSITION',e=>e.position],['DEPARTMENT/SECTION',e=>e.department],
-    ['LAST NAME',e=>e.lastName+(e.suffix?' '+e.suffix:'')],['FIRST NAME',e=>e.firstName],['MIDDLE NAME',e=>e.middleName],
+    ['LAST NAME',e=>e.lastName],['FIRST NAME',e=>e.firstName],['MIDDLE NAME',e=>e.middleName],['EXTENSION NAME',e=>e.suffix],
     ['DATE OF BIRTH',e=>e.birthDate],['PLACE OF BIRTH',e=>e.birthPlace],['CIVIL STATUS',e=>e.civilStatus],['NATIONALITY',e=>e.nationality],['RELIGION',e=>e.religion],
     ['PRESENT ADDRESS',e=>e.address],['PERMANENT ADDRESS',e=>e.permanentAddress],['EMPLOYEE CONTACT NUMBER',e=>e.mobile],['EMAIL ADDRESS',e=>e.email],
     ['EDUCATIONAL ATTAINMENT',e=>e.education],['SCHOOL GRADUATED',e=>e.school],['COURSE',e=>e.course],
@@ -3763,9 +3763,10 @@ const IMP_CALC='Calculated by the HRIS. Leave it blank or paste your old values;
 const IMP_COLS=[
   /* template: GBMA 201 masterlist order */
   ['ID NUMBER','empNo','id','Keep the employee’s existing ID. Leave blank for a new employee and the HRIS makes one from the site and date hired.','SANNO-10-26-0002'],
-  ['LAST NAME','lastName','text','Add Jr., Sr. or III after the last name if any.','Dela Cruz',1],
+  ['LAST NAME','lastName','text','Last name only. Jr., Sr. or III goes in EXTENSION NAME.','Dela Cruz',1],
   ['FIRST NAME','firstName','text','','Juan',1],
   ['MIDDLE NAME','middleName','text','','Santos'],
+  ['EXTENSION NAME','suffix','text','Jr., Sr., II, III and similar. Leave blank if none.','Jr.'],
   ['STATUS','status','status','Active, Separated or Blocklisted. Resigned, Terminated, End of contract, AWOL, Retired and similar are read as Separated. Blank = Active.','Active'],
   ['YEAR EMPLOYED','','skip',IMP_CALC,'2026'],
   ['SITE','client','client','The client company. The full name or the site code.','Sanno Philippines Manufacturing Corporation',1],
@@ -3828,7 +3829,7 @@ const IMP_COLS=[
 const IMP_TPL=IMP_COLS.length;
 /* Also understood when HR adds these columns (they are in the 201 form and the full export) */
 IMP_COLS.push(
-  ['SUFFIX','suffix','text'],['SEX','gender','pick','','',0,['Male','Female']],['NO. OF DEPENDENTS','dependents','int'],
+  ['SEX','gender','pick','','',0,['Male','Female']],['NO. OF DEPENDENTS','dependents','int'],
   ['PLANT / BRANCH / AREA','site','text'],['SHIFT START','shiftStart','time'],['SHIFT END','shiftEnd','time'],['ALLOWANCE DETAILS','allowanceNote','text'],
   ['SEPARATION DETAILS','separationDetails','text'],['ELIGIBLE FOR REHIRE','rehireEligible','pick','','',0,['Yes','No']],
   ['BLOCKLIST REASON','blocklistReason','pick','','',0,BL_REASONS],['BLOCKLIST DATE','blocklistDate','date'],['BLOCKLIST DETAILS','blocklistDetails','text'],
@@ -3838,7 +3839,7 @@ IMP_COLS.push(
   ...DOCS.filter(([k])=>!IMP_COLS.some(c=>c[1]==='doc_'+k)).map(([k,l])=>[l.toUpperCase(),'doc_'+k,'doc']));
 const impKey=s=>String(s==null?'':s).toUpperCase().replace(/\(.*?\)/g,'').replace(/[^A-Z0-9]/g,'');
 /* Other header spellings HR may use */
-const IMP_ALIAS={EMPLOYEENO:'empNo',EMPNO:'empNo',IDNO:'empNo',CLIENT:'client',CLIENTCOMPANY:'client',SITECLIENT:'client',GENDER:'gender',BIRTHDATE:'birthDate',BIRTHDAY:'birthDate',
+const IMP_ALIAS={SUFFIX:'suffix',EXTENSION:'suffix',NAMEEXTENSION:'suffix',EXTNAME:'suffix',EMPLOYEENO:'empNo',EMPNO:'empNo',IDNO:'empNo',CLIENT:'client',CLIENTCOMPANY:'client',SITECLIENT:'client',GENDER:'gender',BIRTHDATE:'birthDate',BIRTHDAY:'birthDate',
   EMAIL:'email',EMAILADD:'email',MOBILE:'mobile',CONTACTNO:'mobile',MOBILENUMBER:'mobile',PHILHEALTH:'philhealth',PAGIBIG:'pagibig',PAGIBIGMIDNO:'pagibig',SSSNO:'sss',DEPARTMENT:'department',SECTION:'department',
   COURSESTRAND:'course',EMPLOYMENTTYPE:'employmentType',EMERGENCYCONTACT:'emergencyName',AUBACCOUNTNAME:'bankAccountName',ACCOUNTNO:'bankAccountNo',AUBACCOUNTNUMBER:'bankAccountNo',
   ALLOWANCE:'allowance',REASONFORSEPARATION:'separationReason',BARANGAYCLEARANCE:'doc_brgy',POLICENBI:'doc_police',PSA:'doc_psa',DEPENDENTSBIRTHCERTIFICATE:'doc_dependents'};
@@ -4111,7 +4112,7 @@ function empForm(id,pre){
   const F=(n,l,o={})=>field({id:'ef-'+n,name:n,label:l,value:e[n],...o});
   const body=`
   <fieldset><legend>Personal information</legend><div class="fg">
-    ${F('firstName','First name',{req:1,attrs:'autocomplete="off"'})}${F('middleName','Middle name')}${F('lastName','Last name',{req:1})}${F('suffix','Suffix',{attrs:'placeholder="Jr., III"'})}
+    ${F('firstName','First name',{req:1,attrs:'autocomplete="off"'})}${F('middleName','Middle name')}${F('lastName','Last name',{req:1})}${F('suffix','Extension name',{attrs:'placeholder="Jr., Sr., III"'})}
     ${F('gender','Sex',{type:'select',opts:['Male','Female']})}${F('birthDate','Date of birth',{type:'date'})}${F('birthPlace','Place of birth')}${F('civilStatus','Civil status',{type:'select',opts:['Single','Married','Widowed','Separated']})}
     ${F('nationality','Nationality',{attrs:'list="nat-list"'})}<datalist id="nat-list"><option value="Filipino"></datalist>${F('religion','Religion',{attrs:'list="rel-list"'})}<datalist id="rel-list">${['Roman Catholic','Iglesia ni Cristo','Christian','Islam','Seventh-day Adventist','Born Again Christian','Aglipayan','Jehovah’s Witness','None'].map(x=>`<option value="${x}">`).join('')}</datalist>
     ${F('mobile','Employee contact number',{type:'tel',attrs:'placeholder="09XX XXX XXXX"'})}${F('email','Email',{type:'email'})}${F('dependents','No. of dependents',{type:'number',attrs:'min="0" max="20" inputmode="numeric"'})}
