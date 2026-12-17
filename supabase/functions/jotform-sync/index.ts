@@ -16,6 +16,8 @@ const PERMIT_FORM = "261331432840448";
 const OT_FORM = "263009342008044";
 const TRIP_FORM = "261328016783054";
 const PURCHASE_FORM = "261331368603049";
+const WITHDRAW_FORM = "261333015980452";
+const WITHDRAW_FROM = "2026-11-05"; // older ones are trials made while the form was being set up
 const JF = "https://api.jotform.com";
 const PAGE = 1000;
 const BUCKET = "hris-files";
@@ -491,7 +493,7 @@ async function jfWrite(path: string, body?: unknown) {
   if (!r.ok || j?.responseCode !== 200) throw new Error(`${r.status} ${j?.message ?? ""}`.trim());
   return j.content as Doc;
 }
-async function pushDecisions(col: "leaves" | "permits" | "overtime" | "trips" | "purchases") {
+async function pushDecisions(col: "leaves" | "permits" | "overtime" | "trips" | "purchases" | "withdrawals") {
   if (!env("JOTFORM_WRITE_KEY")) return { skipped: "no JOTFORM_WRITE_KEY" };
   const hrOnly = (d: Doc) => d.status === "Pending" && !!d.hrApproval && !d.jotformPushHR;
   const todo = (await docs(col)).filter((d) => d.source === "jotform" && d.jotform?.submissionId && (hrOnly(d) ||
@@ -503,7 +505,7 @@ async function pushDecisions(col: "leaves" | "permits" | "overtime" | "trips" | 
     const hr = hrOnly(d), outcome = hr ? "Approved" : d.status, done: string[] = [];
     const type = outcome === "Approved" ? "APPROVE" : "DENY", rem = s(hr ? d.hrApproval.remarks : d.remarks);
     // e.g. "Approved in HRIS by HR (hrd02.goldenbear@gmail.com): 1st SL of the month, allowable w/o medcert"
-    const by = hr ? "HR" : s(d.decidedName), owner = by === "Owner";
+    const by = hr ? (col === "withdrawals" ? "Custodian" : "HR") : s(d.decidedName), owner = by === "Owner";
     const who = APPROVERS[by] ? `${by} (${APPROVERS[by]})` : by || names.get(d.decidedBy) || "HR";
     const comment = `${outcome} in HRIS by ${who}${rem ? ": " + rem : ""}`;
     let result = "sent";
@@ -524,7 +526,7 @@ async function pushDecisions(col: "leaves" | "permits" | "overtime" | "trips" | 
           done.push(s(t.properties?.assigneeEmail));
         }
         // trip tickets and requisitions have one approval step, and completing it sends an email: never send it twice
-        if (!owner || col === "trips" || col === "purchases") break;
+        if (!owner || col === "trips" || col === "purchases" || col === "withdrawals") break;
       }
     } catch (e) {
       result = "error: " + String((e as Error)?.message ?? e);
@@ -543,10 +545,12 @@ async function pushDecisions(col: "leaves" | "permits" | "overtime" | "trips" | 
 // and normally do not start the approval workflow, so the decision is shown in the form's hidden "HRIS Status" field. "HRIS Ref" holds the
 // HRIS record's id, so the import skips the copy. Overtime filed in Jotform gets the status too: its approval step there
 // needs a signature, so it is never completed from the HRIS. Attachments stay in the HRIS.
+// The workflows of every form but Overtime also start when a submission is edited, so a copy there is never edited: a new copy
+// with the new status is added and the old copy, which only this sync made, is deleted.
 // jotformCopy on the record: {submissionId, formId, at, tries, status, error}
 const COPY_FROM = "2026-12-17", MAX_COPY = 10, MAX_STATUS = 20;
-type Col = "leaves" | "permits" | "overtime" | "trips" | "purchases";
-const FORM_OF: Record<Col, string> = { leaves: LEAVE_FORM, permits: PERMIT_FORM, overtime: OT_FORM, trips: TRIP_FORM, purchases: PURCHASE_FORM };
+type Col = "leaves" | "permits" | "overtime" | "trips" | "purchases" | "withdrawals";
+const FORM_OF: Record<Col, string> = { leaves: LEAVE_FORM, permits: PERMIT_FORM, overtime: OT_FORM, trips: TRIP_FORM, purchases: PURCHASE_FORM, withdrawals: WITHDRAW_FORM };
 const JF_LEAVE: Record<string, string> = { "Solo Parent": "Solo Parents Leave", "Leave Without Pay": "Leave Without Pay" };
 async function jfPost(path: string, form?: [string, string][]) {
   const r = await fetch(`${JF}${path}`, {
@@ -566,11 +570,12 @@ async function hiddenFields(form: string) {
 }
 const phDay = (t: unknown) => { const u = Date.parse(s(t)); return u ? iso(new Date(u + 8 * 36e5)) : ""; };
 function statusText(col: Col, d: Doc) {
-  const office = col === "trips" || col === "purchases", day = phDay(d.decidedAt), n = d.source === "hris" ? (d.attachments ?? []).length : 0;
+  const office = col === "trips" || col === "purchases", one = col === "withdrawals" ? "the Custodian" : "HR", day = phDay(d.decidedAt), n = d.source === "hris" ? (d.attachments ?? []).length : 0;
   const hr = !!d.hrApproval || (d.jotformDecision?.steps ?? []).some((x: Doc) => x.outcome === "Approved");
   const pay = col === "leaves" && d.pay ? (d.pay === "with" ? `With pay (${d.payDays ?? d.days} of ${d.days} day/s)` : "Without pay") : "";
   return [
-    d.status === "Approved" || d.status === "Declined" ? `${d.status.toUpperCase()} in HRIS${day ? ` on ${day}` : ""}` : office ? "PENDING - waiting for the Owner" : hr ? "PENDING - approved by HR, waiting for the Owner" : "PENDING - waiting for HR",
+    d.status === "Approved" || d.status === "Declined" ? `${d.status.toUpperCase()} in HRIS${day ? ` on ${day}` : ""}` : office ? "PENDING - waiting for the Owner" : hr ? `PENDING - approved by ${one}, waiting for the Owner` : `PENDING - waiting for ${one}`,
+    d.released && `Released${phDay(d.released.at) ? ` on ${phDay(d.released.at)}` : ""}${s(d.released.qty) ? `: ${s(d.released.qty)}` : ""}`,
     d.status !== "Declined" && pay, d.status !== "Pending" && s(d.remarks) && `Remarks: ${s(d.remarks)}`, n && `${n} attachment/s in the HRIS`,
   ].filter(Boolean).join(" | ").slice(0, 900);
 }
@@ -593,6 +598,9 @@ function answersOf(col: Col, d: Doc, e: Doc, leaves: Doc[]) {
     put("[3]", e.email); day(4, d.dateFilled); day(21, d.date); const m = /^(\d{1,2}):(\d{2}) ?([AP]M)$/i.exec(s(d.time));
     if (m) { put("[22][hourSelect]", m[1]); put("[22][minuteSelect]", m[2]); put("[22][ampm]", m[3].toUpperCase()); }
     put("[10]", d.vehicle); put("[11]", d.plate); put("[12]", d.mileage); person(13, false); put("[14]", d.passengers); put("[17]", d.purpose); put("[18]", d.destination);
+  } else if (col === "withdrawals") {
+    put("[3]", e.email); person(4, false);
+    (d.items ?? []).forEach((x: Doc, i: number) => [x.item, x.qty, x.purpose].forEach((v, k) => f.push([`submission[9][${i}][${k}]`, s(v)])));
   } else {
     day(3, d.date); person(6, false); put("[7]", e.email);
     (d.items ?? []).forEach((x: Doc, i: number) => [x.item, x.qty, x.unit, x.price, x.purpose].forEach((v, k) => f.push([`submission[10][${i}][${k}]`, s(v)])));
@@ -610,9 +618,26 @@ async function copyToJotform(col: Col, emps: Map<string, Doc>) {
     // a copy is tried again only after 4 minutes, so two runs at the same time do not send it twice
     return d.source === "hris" && s(d.filedAt) >= COPY_FROM && emps.has(d.employeeId) && !c?.submissionId && (copies.has(d.id) || (c?.tries ?? 0) < 5 && now - (Date.parse(s(c?.at)) || 0) > 24e4);
   }).slice(0, MAX_COPY);
+  // replaced copies: deleted only when the submission carries this record's id
+  const dropOld = async () => {
+    for (const d of all.filter((x) => x.jotformCopy?.old?.length && x.jotformCopy?.submissionId).slice(0, MAX_STATUS)) {
+      const left: string[] = [];
+      for (const sid of d.jotformCopy.old as string[]) {
+        try {
+          const x = await jfPost(`/submission/${sid}`);
+          const ref = s((Object.values(x?.answers ?? {}) as Doc[]).find((a) => a?.name === "hrisRef")?.answer);
+          if (x?.status !== "ACTIVE" || ref !== d.id || sid === d.jotformCopy.submissionId) continue;
+          const r = await fetch(`${JF}/submission/${sid}`, { method: "DELETE", headers: { APIKEY: env("JOTFORM_WRITE_KEY") } });
+          if (!r.ok) left.push(sid);
+        } catch { left.push(sid); }
+      }
+      const { old: _, ...c } = d.jotformCopy;
+      await keep(d, left.length ? { ...c, old: left } : c);
+    }
+  };
   const stale = () => all.filter((d) => (d.source === "hris" ? d.jotformCopy?.submissionId : col === "overtime" && d.jotform?.submissionId) && d.jotformCopy?.status !== statusText(col, d) &&
     !((d.jotformCopy?.statusTries ?? 0) >= 3 && d.jotformCopy?.statusFor === statusText(col, d)));
-  if (!todo.length && !stale().length) return out;
+  if (!todo.length && !stale().length) { await dropOld(); return out; }
   const q = await hiddenFields(form), leaves = col === "permits" ? await docs("leaves") : [];
   for (const d of todo) {
     const found = copies.get(d.id); // sent on an earlier run whose result was not saved
@@ -632,6 +657,16 @@ async function copyToJotform(col: Col, emps: Map<string, Doc>) {
   for (const d of stale().slice(0, MAX_STATUS)) {
     const status = statusText(col, d), sid = d.source === "hris" ? d.jotformCopy.submissionId : d.jotform.submissionId, c: Doc = { ...(d.jotformCopy ?? {}), submissionId: sid, formId: form };
     try {
+      if (d.source === "hris" && col !== "overtime") {
+        const e = emps.get(d.employeeId);
+        if (!e) continue;
+        const x = await jfPost(`/form/${form}/submissions`, [...answersOf(col, d, e, leaves), [`submission[${q.status}]`, status], [`submission[${q.ref}]`, d.id]]);
+        if (!s(x?.submissionID)) throw new Error("no submission id");
+        delete c.statusTries; delete c.statusFor;
+        await keep(d, { ...c, submissionId: s(x.submissionID), status, old: [...(c.old ?? []), sid] });
+        out.statuses++;
+        continue;
+      }
       await jfPost(`/submission/${sid}`, [[`submission[${q.status}]`, status]]);
       delete c.statusTries; delete c.statusFor;
       await keep(d, { ...c, status });
@@ -641,6 +676,7 @@ async function copyToJotform(col: Col, emps: Map<string, Doc>) {
       await keep(d, { ...c, statusFor: status, statusTries: (c.statusFor === status ? c.statusTries ?? 0 : 0) + 1 });
     }
   }
+  await dropOld();
   return out;
 }
 
@@ -653,32 +689,57 @@ const clock = (a: A, q: string) => {
   const v = a[q]?.answer as Record<string, string> | undefined;
   return v && typeof v === "object" ? hhmm(s(v.hourSelect), s(v.minuteSelect), s(v.ampm)) : s(v);
 };
-async function syncOffice(col: "trips" | "purchases", full: boolean, match: ReturnType<typeof matcher>, stored: Map<string, Doc>) {
-  const trip = col === "trips", form = trip ? TRIP_FORM : PURCHASE_FORM;
-  const subs = await withRetries(form, await sinceFor("hris_jotform_last_created", { col }, full), stored);
+async function syncOffice(col: "trips" | "purchases" | "withdrawals", full: boolean, match: ReturnType<typeof matcher>, stored: Map<string, Doc>) {
+  const trip = col === "trips", wd = col === "withdrawals", form = trip ? TRIP_FORM : wd ? WITHDRAW_FORM : PURCHASE_FORM;
+  const subs = (await withRetries(form, await sinceFor("hris_jotform_last_created", { col }, full), stored)).filter((x) => !wd || x.created_at >= WITHDRAW_FROM);
   const rows = [];
   for (const x of subs) {
-    const a = x.answers ?? {}, id = `jf-${x.id}`, prev = stored.get(id), n = parts(a, trip ? "13" : "6"), e = match("", n);
+    const a = x.answers ?? {}, id = `jf-${x.id}`, prev = stored.get(id), n = parts(a, trip ? "13" : wd ? "4" : "6"), e = match("", n);
     const jotform = {
       submissionId: x.id, formId: form, createdAt: x.created_at, updatedAt: x.updated_at,
-      name: [n.first, n.middle, n.last, n.suffix].filter(Boolean).join(" "), firstName: n.first, lastName: n.last, email: txt(a, trip ? "3" : "7"),
+      name: [n.first, n.middle, n.last, n.suffix].filter(Boolean).join(" "), firstName: n.first, lastName: n.last, email: txt(a, trip || wd ? "3" : "7"),
     };
     let sync: Doc;
     if (trip) {
       sync = { date: date(a, "21") || date(a, "4"), time: clock(a, "22"), dateFilled: date(a, "4"), vehicle: txt(a, "10"), plate: txt(a, "11"), mileage: txt(a, "12"),
         passengers: txt(a, "14"), purpose: txt(a, "17"), destination: txt(a, "18"), jotform };
     } else {
-      const raw = a["10"]?.answer, list = (Array.isArray(raw) ? raw : raw && typeof raw === "object" ? Object.values(raw) : []) as unknown[];
+      const raw = a[wd ? "9" : "10"]?.answer, list = (Array.isArray(raw) ? raw : raw && typeof raw === "object" ? Object.values(raw) : []) as unknown[];
       const items = list.map((r) => (Array.isArray(r) ? r : r && typeof r === "object" ? Object.values(r) : []).map(s))
-        .filter((r) => r.some(Boolean)).map((r) => ({ item: r[0] ?? "", qty: r[1] ?? "", unit: r[2] ?? "", price: r[3] ?? "", purpose: r[4] ?? "" }));
-      sync = { date: date(a, "3"), items, totalQty: num(txt(a, "11")), total: num(txt(a, "12")), jotform };
+        .filter((r) => r.some(Boolean)).map((r) => (wd ? { item: r[0] ?? "", qty: r[1] ?? "", purpose: r[2] ?? "" } : { item: r[0] ?? "", qty: r[1] ?? "", unit: r[2] ?? "", price: r[3] ?? "", purpose: r[4] ?? "" }));
+      sync = wd ? { date: phDay(isoAt(x.created_at)), items, jotform } : { date: date(a, "3"), items, totalQty: num(txt(a, "11")), total: num(txt(a, "12")), jotform };
     }
     const fill = e ? { employeeId: e.id } : {};
-    const att = trip ? await files(urls(a, "19"), prev?.attachments) : null;
-    if (!prev) rows.push({ id, data: { source: "jotform", kind: trip ? "trip" : "purchase", employeeId: "", ...fill, ...sync, ...(trip ? { attachments: att } : {}), status: "Pending", filedAt: isoAt(x.created_at) }, sync, fill });
+    const att = trip || wd ? await files(urls(a, wd ? "10" : "19"), prev?.attachments) : null;
+    if (!prev) rows.push({ id, data: { source: "jotform", kind: trip ? "trip" : wd ? "withdrawal" : "purchase", employeeId: "", ...fill, ...sync, ...(trip || wd ? { attachments: att } : {}), status: "Pending", filedAt: isoAt(x.created_at) }, sync, fill });
     else rows.push({ id, sync, fill, ...(att ? { set: { attachments: att } } : {}) });
   }
   return { fetched: subs.length, written: await save(col, rows) };
+}
+// Withdrawals: the custodian's "Approval", the Owner's "Approve & Sign", then the custodian's "Task" (releasing the items).
+// One approval = waiting for the Owner, two = approved, any denial = declined. The Owner's step needs a signature, so the HRIS
+// never completes it; an approval given in the HRIS stays the HRIS record's status.
+async function syncWithdrawalDecisions() {
+  const open = (await docs("withdrawals")).filter((d) => d.source === "jotform" && d.jotform?.submissionId && (d.status === "Pending" || (d.status === "Approved" && !d.released)));
+  const rows: { id: string; sync: Doc; set?: Doc }[] = [];
+  for (let i = 0; i < open.length; i += 8) {
+    const part = open.slice(i, i + 8), ws = await Promise.all(part.map((d) => instance(d.jotform.submissionId)));
+    ws.forEach((w, k) => {
+      if (!w) return;
+      const d = part[k], st = steps(w), last = st.at(-1), sync: Doc = { jotform: d.jotform };
+      let status = d.status;
+      if (d.status === "Pending" && last) {
+        status = last.outcome !== "Approved" ? "Declined" : st.filter((x) => x.outcome === "Approved").length >= 2 ? "Approved" : "Pending";
+        sync.jotformDecision = { outcome: status === "Pending" ? "" : status, steps: st };
+        if (status !== "Pending") Object.assign(sync, { status, remarks: last.comment, decidedAt: last.at, decidedBy: "", decidedVia: "jotform" });
+      }
+      const task = (w.taskList ?? []).find((t: Doc) => s(t.properties?.taskName) === "Task" && t.status === "COMPLETED");
+      const released = task && status === "Approved" ? { at: task.updated_at ? isoAt(task.updated_at) : new Date().toISOString(), by: "", via: "jotform", qty: "", remarks: s(task.properties?.comment) } : null;
+      const news = sync.jotformDecision && JSON.stringify(sync.jotformDecision) !== JSON.stringify(d.jotformDecision ?? null);
+      if (released || news) rows.push({ id: d.id, sync, ...(released ? { set: { released } } : {}) });
+    });
+  }
+  return { checked: open.length, decided: rows.filter((r) => r.sync.status).length, written: await save("withdrawals", rows) };
 }
 // Waiting requests older than 2 days are checked once an hour (and on REFRESH), to keep the number of Jotform calls down.
 async function syncOfficeDecisions(col: "trips" | "purchases", everything: boolean) {
@@ -751,7 +812,14 @@ Deno.serve(async (req) => {
           out[`${col}Error`] = String((e as Error)?.message ?? e);
         }
       }
-      for (const col of ["leaves", "permits", "overtime", "trips", "purchases"] as const) {
+      try {
+        out.withdrawals = await syncOffice("withdrawals", full, match, new Map((await docs("withdrawals")).map((d) => [d.id, d])));
+        out.withdrawalsDecisions = await syncWithdrawalDecisions();
+        out.withdrawalsPush = await pushDecisions("withdrawals");
+      } catch (e) {
+        out.withdrawalsError = String((e as Error)?.message ?? e);
+      }
+      for (const col of ["leaves", "permits", "overtime", "trips", "purchases", "withdrawals"] as const) {
         try {
           out[`${col}Copy`] = await copyToJotform(col, byId);
         } catch (e) {

@@ -72,7 +72,7 @@ const memoView = (m: Doc, e: Doc) => ({
 });
 
 // ---------- My Page ----------
-const KINDS = ["leaves", "overtime", "permits", "trips", "purchases"];
+const KINDS = ["leaves", "overtime", "permits", "trips", "purchases", "withdrawals"];
 const STAFF = ["admin", "staff", "viewer", "self"];
 const isStaff = (u: Doc) => STAFF.includes(s(u.app_metadata?.hris_role) || "staff");
 const mayFile = (u: Doc): string[] => isStaff(u) && Array.isArray(u.app_metadata?.self_file) ? KINDS.filter((k) => u.app_metadata.self_file.includes(k)) : [];
@@ -160,6 +160,13 @@ async function request(kind: string, x: Doc, e: Doc, own: Doc[]): Promise<Doc> {
       vehicle: text(x.vehicle, "Vehicle", 120), plate: text(x.plate, "Plate number", 40, false), mileage: text(x.mileage, "Mileage", 40, false),
       passengers: text(x.passengers, "Passengers", 400, false), destination: text(x.destination, "Destination", 400), purpose: text(x.purpose, "Purpose") };
   }
+  if (kind === "withdrawals") {
+    // the Jotform form has 10 lines
+    const list = (Array.isArray(x.items) ? x.items : []).filter((i: Doc) => i && (s(i.item) || s(i.qty) || s(i.purpose)));
+    if (!list.length) throw new Bad("Add at least one item.");
+    if (list.length > 10) throw new Bad("Up to 10 items in one withdrawal. File another one for the rest.");
+    return { ...base, kind: "withdrawal", date: manila(), items: list.map((i: Doc) => { const item = text(i.item, "Item name", 200); return { item, qty: text(i.qty, `${item}: quantity`, 60), purpose: text(i.purpose, "Remarks", 300, false) }; }) };
+  }
   const items = (Array.isArray(x.items) ? x.items : []).slice(0, 50).filter((i: Doc) => i && (s(i.item) || s(i.qty) || s(i.price))).map((i: Doc) => {
     const item = text(i.item, "Item name", 200), qty = Number(i.qty), price = Number(i.price || 0);
     if (!(qty > 0)) throw new Bad(`${item}: enter the quantity.`);
@@ -231,7 +238,7 @@ Deno.serve(async (req) => {
       const want = s(b.id);
       const mine = [...Object.values(e.files ?? {}).flat() as Doc[]];
       if (!mine.some((f) => f?.id === want)) {
-        const rows = (await Promise.all(["leaves", "permits", "trips"].map((k) => docs(k, ["employeeId", empId])))).flat();
+        const rows = (await Promise.all(["leaves", "permits", "trips", "withdrawals"].map((k) => docs(k, ["employeeId", empId])))).flat();
         if (!want || !rows.some((r) => (r.attachments ?? []).some((f: Doc) => f?.id === want))) return json({ error: "File not found." }, 404);
       }
       const { data, error } = await sb.storage.from("hris-files").createSignedUrl(want, 600);
@@ -270,7 +277,7 @@ Deno.serve(async (req) => {
         docs("overtime", ["employeeId", empId]), docs("memos"),
       ]);
       const staff = isStaff(u), can = mayFile(u);
-      const [tr, pu] = staff ? await Promise.all([docs("trips", ["employeeId", empId]), docs("purchases", ["employeeId", empId])]) : [[], []];
+      const [tr, pu, wd] = staff ? await Promise.all(["trips", "purchases", "withdrawals"].map((k) => docs(k, ["employeeId", empId]))) : [[], [], []];
       const desc = (k: string) => (a: Doc, b2: Doc) => (s(a[k]) < s(b2[k]) ? 1 : -1);
       return json({
         mustChange: u.app_metadata.must_change === true,
@@ -284,6 +291,8 @@ Deno.serve(async (req) => {
           // same fields as the HRIS records, so the leave credits are computed the same way
           ownLeaves: lv.map((l) => ({ id: l.id, employeeId: empId, type: s(l.type), from: s(l.from), to: s(l.to), days: l.days ?? 0, status: s(l.status), creditDays: l.creditDays ?? null })),
           trips: tr.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), time: s(r.time), vehicle: s(r.vehicle), destination: s(r.destination), purpose: s(r.purpose), status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
+          withdrawals: wd.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), items: (r.items ?? []).map((i: Doc) => [s(i.qty), s(i.item)].filter(Boolean).join(" × ")).filter(Boolean), status: s(r.status), filedAt: s(r.filedAt),
+            hrOk: !!r.hrApproval || (r.jotformDecision?.steps ?? []).some((x: Doc) => x.outcome === "Approved"), released: s(r.released?.at), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
           purchases: pu.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), items: (r.items ?? []).map((i: Doc) => s(i.item)).filter(Boolean), total: Number(r.total) || 0, status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
         } : {}),
         leaves: lv.sort(desc("from")).map((l) => ({

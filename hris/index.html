@@ -564,6 +564,7 @@ const P={
   pdf:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   truck:'<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2M15 18H9M19 18h2a1 1 0 0 0 1-1v-3.6a1 1 0 0 0-.2-.6l-3.5-4.4a1 1 0 0 0-.8-.4H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  box:'<path d="M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8"/>',
   cart:'<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 2h2l2.7 12.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L22 7H5.1"/>',
   download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
   refresh:'<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/>',
@@ -706,8 +707,8 @@ const susDays=label=>{const r=/^(\d+) Days/.exec(label||'');return r?+r[1]:0};
 function susEnd(from,days){let d=from,k=1;while(parse(d).getDay()===0)d=addDays(d,1);const start=d;while(k<days){d=addDays(d,1);if(parse(d).getDay()!==0)k++}return{from:start,to:d,resume:nextWorkday(d)}}
 
 /* ---------------- state + storage ---------------- */
-const COLS=['employees','leaves','permits','overtime','memos','attendance','applicants','clientevals','evalinvites','grievances','timekeep','trips','purchases'];
-const S={employees:[],leaves:[],permits:[],overtime:[],memos:[],attendance:[],applicants:[],clientevals:[],evalinvites:[],grievances:[],timekeep:[],trips:[],purchases:[]};
+const COLS=['employees','leaves','permits','overtime','memos','attendance','applicants','clientevals','evalinvites','grievances','timekeep','trips','purchases','withdrawals'];
+const S={employees:[],leaves:[],permits:[],overtime:[],memos:[],attendance:[],applicants:[],clientevals:[],evalinvites:[],grievances:[],timekeep:[],trips:[],purchases:[],withdrawals:[]};
 let EMP={};
 let DB=null,USER=null,MEID=null,MODE='loading',ASSETS=null,DEMO=false;const UPL={};
 let ME={role:'',approver:'',access:null}; // the signed-in account's access (Settings → User access)
@@ -716,17 +717,18 @@ let ME={role:'',approver:'',access:null}; // the signed-in account's access (Set
 // Admins see and change everything. Other accounts get, per part, View / Edit and the sites they may see
 // (sites: null = all). Accounts made before per-part access (no access saved) keep full access, view-only
 // ones without Edit. The database stops view-only accounts from changing records; the rest is applied here.
-const PARTS={approvals:'Approvals',applicants:'Applicants',employees:'201 Files',leaves:'Leave Management',attendance:'Attendance',evaluations:'Evaluations & Regularization',comms:'Company Communications',da:'DA & Grievances',payroll:'Payroll',trips:'Trip Tickets',purchases:'Purchase Requisitions'};
-const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',settings:'admin'};
-const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases'};
+const PARTS={approvals:'Approvals',applicants:'Applicants',employees:'201 Files',leaves:'Leave Management',attendance:'Attendance',evaluations:'Evaluations & Regularization',comms:'Company Communications',da:'DA & Grievances',payroll:'Payroll',trips:'Trip Tickets',purchases:'Purchase Requisitions',withdrawals:'Withdrawals'};
+const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',settings:'admin'};
+const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals'};
 const acc=p=>{
   if(ME.role==='admin')return{view:true,edit:true,sites:null};
   if(p==='admin')return{view:false,edit:false,sites:null};
   if(!ME.access)return{view:true,edit:ME.role!=='viewer',sites:null};
-  return ME.access[p]||(OFF[p]?offFallback(ME.email):p==='approvals'?apprFallback(ME.access,ME.email):p==='da'&&ME.access.comms?ME.access.comms:p==='payroll'&&ME.access.attendance?ME.access.attendance:{view:false,edit:false,sites:null});
+  return ME.access[p]||(OFF[p]?offFallback(ME.email,p):p==='approvals'?apprFallback(ME.access,ME.email):p==='da'&&ME.access.comms?ME.access.comms:p==='payroll'&&ME.access.attendance?ME.access.attendance:{view:false,edit:false,sites:null});
 };
 // Trip Tickets and Purchase Requisitions: hidden until ticked in Settings, except for the Owner, who approves them
-const offFallback=email=>{const o=STEP_OF[String(email||'').toLowerCase()]==='Owner';return{view:o,edit:o,sites:null}};
+// (withdrawals: also the custodian, who takes the first step)
+const offFallback=(email,p)=>{const o=STEP_OF[String(email||'').toLowerCase()]==='Owner'||p==='withdrawals'&&isCustodian(email);return{view:o,edit:o,sites:null}};
 // accounts saved before "Payroll" was a part: Payroll (Time Keep) follows their Attendance access until it is set in Settings
 // accounts saved before "Approvals" was a part: it follows their Leave Management / Attendance access
 // (the HR and Owner approver accounts, STEP_OF, can always approve until Approvals is set for them in Settings)
@@ -743,7 +745,7 @@ function siteOf(c,r){
 const siteOK=(p,site)=>{const s=acc(p).sites;return!s||site==null||s.includes(site)};
 const recOK=(p,c,r)=>canView(p)&&siteOK(p,siteOf(c,r));
 // which records each page lists, so every page only shows the sites its part allows
-const PAGE_COLS={approvals:['leaves','permits','overtime','trips','purchases','employees'],trips:['trips'],purchases:['purchases'],employees:['employees'],leaves:['leaves','permits','employees'],attendance:['attendance','overtime','employees'],evaluations:['employees','clientevals','evalinvites'],comms:['memos','employees'],da:['memos','employees','grievances'],payroll:['timekeep','employees']};
+const PAGE_COLS={approvals:['leaves','permits','overtime','trips','purchases','withdrawals','employees'],trips:['trips'],purchases:['purchases'],withdrawals:['withdrawals'],employees:['employees'],leaves:['leaves','permits','employees'],attendance:['attendance','overtime','employees'],evaluations:['employees','clientevals','evalinvites'],comms:['memos','employees'],da:['memos','employees','grievances'],payroll:['timekeep','employees']};
 // run fn with S limited to what the account may see: on a page, by that page's part; on the dashboard and in the
 // menu counts, each kind of record by its own part
 function scoped(rt,fn){
@@ -761,7 +763,8 @@ let SCOPE_DEPTH=0,ALL_EMPLOYEES=null;
 const pageEdit=()=>!!PART_OF[route]&&PART_OF[route]!=='admin'&&canEdit(PART_OF[route]);
 // Approvals' Edit is enough to approve or decline a request, from any page (also the Dashboard)
 // trip tickets and purchase requisitions: the Owner's account only
-const canDecide=col=>OFF[col]?myStep()==='Owner'&&(canEdit(col)||canEdit('approvals')):['leaves','permits','overtime'].includes(col)&&(canEdit(COL_PART[col])||canEdit('approvals'));
+// withdrawals: the first step is for accounts with Withdrawals → Edit (the custodian), the final one is the Owner's
+const canDecide=col=>col==='withdrawals'&&myStep()!=='Owner'?canEdit(col):OFF[col]?myStep()==='Owner'&&(canEdit(col)||canEdit('approvals')):['leaves','permits','overtime'].includes(col)&&(canEdit(COL_PART[col])||canEdit('approvals'));
 const mayWrite=col=>canEdit(COL_PART[col]||'')||canDecide(col)||(col==='memos'&&canEdit('da'))||pageEdit();
 // buttons that change records, by part; hidden when the account cannot edit that part
 const ACT_PART={'add-emp':'employees','edit-emp':'employees',upload:'employees','del-file':'employees','import-201':'employees','change-status':'employees','cross-check':'employees',
@@ -778,7 +781,7 @@ function applyAccessCss(){
   st.textContent=hide.length?hide.map(a=>`[data-act="${a}"]`).join(',')+'{display:none!important}':'';
 }
 const LS='manpower-hris-v1';
-const UI={app:{tab:'New',q:'',pos:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},trip:{tab:'Pending',q:'',from:'',to:''},purch:{tab:'Pending',q:'',from:'',to:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
+const UI={app:{tab:'New',q:'',pos:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},trip:{tab:'Pending',q:'',from:'',to:''},purch:{tab:'Pending',q:'',from:'',to:''},wdr:{tab:'Pending',q:'',from:'',to:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
 
 function persistLocal(){try{localStorage.setItem(LS,JSON.stringify({...S,attset:ATTSET}))}catch(e){}}
 async function save(col,obj){
@@ -851,7 +854,10 @@ const myStep=()=>STEP_OF[(ME.email||'').toLowerCase()]||'HR';
 const fixedStep=()=>!!STEP_OF[(ME.email||'').toLowerCase()];
 // trip tickets and purchase requisitions have one step, the Owner's
 const ownerOnly=r=>!!r&&(r.kind==='trip'||r.kind==='purchase');
-const myTurn=r=>ownerOnly(r)?myStep()==='Owner':myStep()==='Owner'?!!hrStep(r):!hrStep(r);
+// withdrawals: the custodian (recruitment06, as in Jotform), then the Owner, then the custodian releases the items
+const isCustodian=email=>/^recruitment06\.golden?bear@gmail\.com$/i.test(String(email||'').trim());
+const step1=r=>r&&r.kind==='withdrawal'?'Custodian':'HR';
+const myTurn=r=>r&&r.kind==='withdrawal'&&!canDecide('withdrawals')?false:ownerOnly(r)?myStep()==='Owner':myStep()==='Owner'?!!hrStep(r):!hrStep(r);
 // the HR approval of a request still waiting for the Owner: given in the HRIS (r.hrApproval) or in Jotform
 function hrStep(r){
   if(!r||ownerOnly(r)||r.status!=='Pending')return null;
@@ -866,8 +872,8 @@ function hrRemarks(r){
   const x=((r.jotformDecision||{}).steps||[]).find(t=>t.outcome==='Approved');
   return x&&x.comment||'';
 }
-const hrChip=r=>{const h=hrStep(r);return h?` <span class="chip info" title="Approved by ${esc(h.by)} on ${h.via}, ${esc(fmtTs(h.at))}">${ic('check')}HR Approved · For Final Approval</span>`:''};
-const byName=r=>r.decidedName?esc(r.hrApproval&&r.decidedName==='Owner'&&r.status==='Approved'?'HR, then Owner':r.decidedName):uname(r.decidedBy);
+const hrChip=r=>{const h=hrStep(r);return h?` <span class="chip info" title="Approved by ${esc(h.by)} on ${h.via}, ${esc(fmtTs(h.at))}">${ic('check')}${step1(r)} Approved · For Final Approval</span>`:''};
+const byName=r=>r.decidedName?esc(r.hrApproval&&r.decidedName==='Owner'&&r.status==='Approved'?step1(r)+', then Owner':r.decidedName):uname(r.decidedBy);
 function nextNo(col,prefix){const y=new Date().getFullYear();const re=new RegExp('^'+prefix+'-'+y+'-(\\d+)$');let max=0;S[col].forEach(x=>{const m=re.exec(x.no||'');if(m)max=Math.max(max,+m[1])});return`${prefix}-${y}-${String(max+1).padStart(3,'0')}`}
 function nextEmpNo(client,hire){return makeEmpId(client||'',hire||today(),nextSeq())}
 /* Internal = GBMA office staff (employees assigned to Head Office). External = deployed employees and outside parties. */
@@ -930,6 +936,7 @@ const ROUTES={
   payrun:{t:'Payroll',nav:'Payroll',icon:'wallet'},
   trips:{t:'Trip Tickets',nav:'Trip Tickets',icon:'truck'},
   purchases:{t:'Purchase Requisitions',nav:'Purchase Requisitions',icon:'cart'},
+  withdrawals:{t:'Withdrawals',nav:'Withdrawals',icon:'box'},
   settings:{t:'Settings',nav:'Settings',icon:'gear'}
 };
 let route=(location.hash||'').slice(1);if(!ROUTES[route])route='dashboard';
@@ -965,17 +972,18 @@ function counts(){
     memos:S.memos.filter(m=>memoCat(m)==='disc'&&m.status==='Open').length,
     grievances:S.grievances.filter(grvOpen).length,
     trips:S.trips.filter(r=>r.status==='Pending').length,
-    purchases:S.purchases.filter(r=>r.status==='Pending').length
+    purchases:S.purchases.filter(r=>r.status==='Pending').length,
+    withdrawals:S.withdrawals.filter(r=>r.status==='Pending').length
   };
 }
 function renderNav(){
-  const c=scoped('dashboard',counts);if(!canView('applicants'))c.applicants=0;if(!canView('leaves'))c.leaves=c.permits=0;if(!canView('attendance'))c.overtime=0;if(!canView('evaluations'))c.evals=0;if(!canView('da'))c.memos=c.grievances=0;if(!canView('trips'))c.trips=0;if(!canView('purchases'))c.purchases=0;
-  const tot=c.leaves+c.permits+c.overtime+c.evals+c.memos+c.grievances+c.trips+c.purchases;
+  const c=scoped('dashboard',counts);if(!canView('applicants'))c.applicants=0;if(!canView('leaves'))c.leaves=c.permits=0;if(!canView('attendance'))c.overtime=0;if(!canView('evaluations'))c.evals=0;if(!canView('da'))c.memos=c.grievances=0;if(!canView('trips'))c.trips=0;if(!canView('purchases'))c.purchases=0;if(!canView('withdrawals'))c.withdrawals=0;
+  const tot=c.leaves+c.permits+c.overtime+c.evals+c.memos+c.grievances+c.trips+c.purchases+c.withdrawals;
   const link=(r,n)=>!canView(PART_OF[r])?'':`<a href="#${r}" data-act="nav" data-id="${r}" ${route===r?'aria-current="page"':''}>${ic(ROUTES[r].icon)}<span>${ROUTES[r].nav}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`;
   const glink=(g,n)=>{const G=NAV_GROUPS[g],r=lastOf[g];if(!canView(PART_OF[r]))return'';return`<a href="#${r}" data-act="nav" data-id="${r}" ${groupOf(route)===g?'aria-current="page"':''}>${ic(G.icon)}<span>${G.name}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`};
   $('#nav').innerHTML=(ME.employeeId||ME.role==='self'?link('me'):'')+(ME.role==='self'?'':link('dashboard'))+link('approvals',canView('approvals')?scoped('approvals',()=>approvalItems().filter(x=>!fixedStep()||myTurn(x.r)).length):0)+
    (ME.role==='self'?'':`<button class="grp" data-act="grp" aria-expanded="${groupOpen}" aria-controls="grp1">${ic('clip')}<span>Operations &amp; HR</span><span class="gb num">${tot}</span>${ic('chev','i chev')}</button>
-    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}</div>${glink('pay')}`);
+    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}${link('withdrawals',c.withdrawals)}</div>${glink('pay')}`);
 }
 function render(focus){
   if(ME.role==='self'&&route!=='me')route='me'; // My Page is all this account has
@@ -1040,10 +1048,12 @@ function approvalItems(){
     what:`<div class="nm">${esc(r.destination||'Trip')}</div><div class="sub">${fmt(r.date)}${r.time?' · '+esc(r.time):''}${tripCar(r)?' · '+esc(tripCar(r)):''}</div>`,when:r.date,txt:[r.destination,r.purpose,r.passengers,tripCar(r)].join(' ')}));
   if(canView('purchases'))S.purchases.filter(r=>r.status==='Pending').forEach(r=>out.push({kind:'Purchase Requisition',col:'purchases',r,open:'view-purch',act:'off-decide',ok:'Approve',
     what:`<div class="nm">${peso(r.total)} · ${(r.items||[]).length} item${(r.items||[]).length===1?'':'s'}</div><div class="sub">${esc(prItems(r).slice(0,3).join(', '))}${prItems(r).length>3?'…':''}</div>`,when:r.date,txt:prItems(r).join(' ')}));
+  if(canView('withdrawals'))S.withdrawals.filter(r=>r.status==='Pending').forEach(r=>out.push({kind:'Withdrawal',col:'withdrawals',r,open:'view-wdr',act:'off-decide',ok:'Approve',
+    what:`<div class="nm">${(r.items||[]).length} item${(r.items||[]).length===1?'':'s'}</div><div class="sub">${esc(wdItems(r).slice(0,3).join(', '))}${prItems(r).length>3?'…':''}</div>`,when:r.date,txt:prItems(r).join(' ')}));
   return out;
 }
-const APR_KINDS=[['All','check'],['Leave','cal'],['Permit to Work','hat'],['Overtime','ot'],['Trip Ticket','truck'],['Purchase Requisition','cart']];
-const aprKinds=()=>APR_KINDS.filter(([k])=>k==='Trip Ticket'?canView('trips'):k==='Purchase Requisition'?canView('purchases'):true);
+const APR_KINDS=[['All','check'],['Leave','cal'],['Permit to Work','hat'],['Overtime','ot'],['Trip Ticket','truck'],['Purchase Requisition','cart'],['Withdrawal','box']];
+const aprKinds=()=>APR_KINDS.filter(([k])=>k==='Trip Ticket'?canView('trips'):k==='Purchase Requisition'?canView('purchases'):k==='Withdrawal'?canView('withdrawals'):true);
 VIEWS.approvals=function(){
   const f=UI.apr,q=f.q.trim().toLowerCase(),step=myStep();
   const all=approvalItems();
@@ -1053,7 +1063,7 @@ VIEWS.approvals=function(){
   let list=byStep.filter(x=>f.tab==='All'||x.kind===f.tab);
   if(q)list=list.filter(x=>[reqName(x.r),x.kind,x.txt,siteClient(x.r),siteLoc(x.r)].join(' ').toLowerCase().includes(q));
   list.sort((a,b)=>(a.r.filedAt||'')<(b.r.filedAt||'')?-1:1);
-  let h=ph('Approvals',fixedStep()?`The ${step==='Owner'?'leave, Permit to Work, overtime, trip ticket and purchase':'leave, Permit to Work and overtime'} requests waiting for your approval as ${step==='Owner'?'the <b>Owner</b> (leave, permit and overtime come here after HR)':'<b>HR</b> (first approval, before the Owner)'}.`:'Every leave, Permit to Work and overtime request still waiting for a decision, in one place. HR approves first, then the Owner. Open a request to see its details, or approve or decline it here.',`<button class="btn ghost" data-act="apr-xlsx">${ic('download')}Download Excel</button>`+(window.HRIS_SB?`<button class="btn ghost" data-act="app-sync" data-k="requests" data-write>${ic('refresh')}REFRESH</button>`:''));
+  let h=ph('Approvals',fixedStep()?`The ${step==='Owner'?'leave, Permit to Work, overtime, trip ticket, purchase and withdrawal':'leave, Permit to Work and overtime'} requests waiting for your approval as ${step==='Owner'?'the <b>Owner</b> (leave, permit and overtime come here after HR)':'<b>HR</b> (first approval, before the Owner)'}.`:'Every leave, Permit to Work and overtime request still waiting for a decision, in one place. HR approves first, then the Owner. Open a request to see its details, or approve or decline it here.',`<button class="btn ghost" data-act="apr-xlsx">${ic('download')}Download Excel</button>`+(window.HRIS_SB?`<button class="btn ghost" data-act="app-sync" data-k="requests" data-write>${ic('refresh')}REFRESH</button>`:''));
   h+=fbtnsHtml('apr','Show requests',aprKinds().map(([k,i])=>[k,k==='All'?byStep.length:byStep.filter(x=>x.kind===k).length,i,'',k==='All'?'All requests':k]),f.tab);
   const nMine=all.filter(mine).length;
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-apr-q','apr.q',f.q,'Search employee, request, site, reason')}
@@ -1062,8 +1072,8 @@ VIEWS.approvals=function(){
       <button class="fbtn warn" data-act="fset" data-id="apr.step" data-k="mine" aria-pressed="${f.step==='mine'}">${ic('clock')}<span>${step==='Owner'?'For Final Approval (me)':'For HR Approval (me)'}</span><b class="num">${nMine}</b></button></div>`}</div>`;
   if(!list.length)h+=emptyBlock(fixedStep()?'Nothing waiting for your approval':'Nothing waiting for approval',byStep.length||!fixedStep()&&all.length?'Try another filter or search.':'New leave, Permit to Work and overtime requests appear here as soon as they are filed.');
   else h+=`<div class="tw"><table class="tbl" style="min-width:1050px"><thead><tr><th>Request</th><th>Employee</th><th>Site Location</th><th>Details</th><th>Filed</th><th>Stage</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
-    ${list.map(x=>{const r=x.r,i=APR_KINDS.find(k=>k[0]===x.kind)[1];return`<tr class="click" data-act="${x.open}" data-id="${r.id}" tabindex="0"><td style="white-space:nowrap"><span class="chip">${ic(i)}${esc(x.kind)}</span></td><td><div class="nm">${esc(reqName(r))}</div>${sampleChip(r)}${r.source==='jotform'?` <span class="chip info" title="Filed on Jotform">Jotform</span>`:''}${!ownerOnly(r)&&!EMP[r.employeeId]?` <span class="chip warn" title="Link this request to the employee's 201 file">${ic('alert')}No 201 match</span>`:''}</td><td>${ownerOnly(r)&&!EMP[r.employeeId]?'—':siteCell(r)}</td><td style="max-width:280px;overflow-wrap:anywhere">${x.what}</td><td class="num" style="white-space:nowrap">${fmtDT(r.filedAt)}</td><td>${ownerOnly(r)?`<span class="chip info">${ic('clock')}For Final Approval</span>`:hrStep(r)?`<span class="chip info">${ic('check')}HR Approved · For Final Approval</span>`:`<span class="chip warn">${ic('clock')}For HR Approval</span>`}</td>
-      <td><div class="acts" data-write ${ownerOnly(r)&&!canDecide(x.col)?'hidden style="display:none"':''}><button class="btn sm ok" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Approved">${x.ok}</button><button class="btn sm bad-ghost" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Declined">Decline</button></div></td></tr>`}).join('')}
+    ${list.map(x=>{const r=x.r,i=APR_KINDS.find(k=>k[0]===x.kind)[1];return`<tr class="click" data-act="${x.open}" data-id="${r.id}" tabindex="0"><td style="white-space:nowrap"><span class="chip">${ic(i)}${esc(x.kind)}</span></td><td><div class="nm">${esc(reqName(r))}</div>${sampleChip(r)}${r.source==='jotform'?` <span class="chip info" title="Filed on Jotform">Jotform</span>`:''}${!OFF[x.col]&&!EMP[r.employeeId]?` <span class="chip warn" title="Link this request to the employee's 201 file">${ic('alert')}No 201 match</span>`:''}</td><td>${OFF[x.col]&&!EMP[r.employeeId]?'—':siteCell(r)}</td><td style="max-width:280px;overflow-wrap:anywhere">${x.what}</td><td class="num" style="white-space:nowrap">${fmtDT(r.filedAt)}</td><td>${ownerOnly(r)?`<span class="chip info">${ic('clock')}For Final Approval</span>`:hrStep(r)?`<span class="chip info">${ic('check')}${step1(r)} Approved · For Final Approval</span>`:`<span class="chip warn">${ic('clock')}For ${step1(r)} Approval</span>`}</td>
+      <td><div class="acts" data-write ${OFF[x.col]&&!canDecide(x.col)?'hidden style="display:none"':''}><button class="btn sm ok" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Approved">${x.ok}</button><button class="btn sm bad-ghost" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Declined">Decline</button></div></td></tr>`}).join('')}
   </tbody></table></div>`;
   return h+'</section>';
 };
@@ -1072,7 +1082,8 @@ VIEWS.approvals=function(){
    declined requests can be included too. Only the sites the account may see. */
 const STAGE_TXT={HR:'For HR Approval',Owner:'For Final Approval'};
 const APR_STAGES=[['wait','All waiting for approval'],['HR',STAGE_TXT.HR],['Owner',STAGE_TXT.Owner],['Approved','Approved'],['Declined','Declined'],['all','All (waiting, approved and declined)']];
-const aprStage=r=>r.status==='Pending'?(ownerOnly(r)||hrStep(r)?STAGE_TXT.Owner:STAGE_TXT.HR):r.status;
+const aprStageK=r=>r.status!=='Pending'?r.status:ownerOnly(r)||hrStep(r)?'Owner':'HR';
+const aprStage=r=>{const k=aprStageK(r);return k==='HR'&&step1(r)!=='HR'?`For ${step1(r)} Approval`:STAGE_TXT[k]||k};
 const aprDay=t=>t?new Date(t).toLocaleDateString('en-CA',{timeZone:'Asia/Manila'}):'';
 function aprRows(o){
   const q=(o.q||'').trim().toLowerCase();
@@ -1081,10 +1092,11 @@ function aprRows(o){
     ...S.permits.map(r=>({kind:'Permit to Work',r,a:r.returnDate,b:r.returnDate,det:[r.no,r.leaveType?`after ${r.leaveType} leave`:''].filter(Boolean).join(' · '),why:r.note})),
     ...S.overtime.map(r=>({kind:'Overtime',r,a:r.date,b:r.date,det:'Overtime',hrs:+r.hours||0,why:r.reason})),
     ...(canView('trips')?S.trips:[]).map(r=>({kind:'Trip Ticket',r,a:r.date,b:r.date,det:[tripCar(r),r.destination&&'to '+r.destination].filter(Boolean).join(' '),why:r.purpose})),
-    ...(canView('purchases')?S.purchases:[]).map(r=>({kind:'Purchase Requisition',r,a:r.date,b:r.date,amt:r.total||0,det:(r.items||[]).map(i=>[i.qty,i.unit,i.item].filter(Boolean).join(' ')).join(', '),why:[...new Set((r.items||[]).map(i=>i.purpose).filter(Boolean))].join(', ')}))])
+    ...(canView('purchases')?S.purchases:[]).map(r=>({kind:'Purchase Requisition',r,a:r.date,b:r.date,amt:r.total||0,det:(r.items||[]).map(i=>[i.qty,i.unit,i.item].filter(Boolean).join(' ')).join(', '),why:[...new Set((r.items||[]).map(i=>i.purpose).filter(Boolean))].join(', ')})),
+    ...(canView('withdrawals')?S.withdrawals:[]).map(r=>({kind:'Withdrawal',r,a:r.date,b:r.date,det:wdItems(r).join(', '),why:[...new Set((r.items||[]).map(i=>i.purpose).filter(Boolean))].join(', ')}))])
     .filter(x=>{const r=x.r,w=r.status==='Pending',f=aprDay(r.filedAt),a=o.by==='filed'?f:x.a||'',b=o.by==='filed'?f:x.b||'';
       if(!['Pending','Approved','Declined'].includes(r.status))return false;
-      return(!o.kind||o.kind==='All'||x.kind===o.kind)&&(o.stage==='all'||(o.stage==='wait'?w:o.stage==='HR'||o.stage==='Owner'?aprStage(r)===STAGE_TXT[o.stage]:r.status===o.stage))
+      return(!o.kind||o.kind==='All'||x.kind===o.kind)&&(o.stage==='all'||(o.stage==='wait'?w:o.stage==='HR'||o.stage==='Owner'?aprStageK(r)===o.stage:r.status===o.stage))
         &&(!o.site||siteClient(r)===o.site)&&(!o.from||b&&b>=o.from)&&(!o.to||a&&a<=o.to)
         &&(!q||[reqName(r),x.kind,x.det,x.why,siteClient(r),siteLoc(r)].join(' ').toLowerCase().includes(q))})
     .sort((x,y)=>APR_KINDS.findIndex(k=>k[0]===x.kind)-APR_KINDS.findIndex(k=>k[0]===y.kind)||((x.a||'')<(y.a||'')?-1:(x.a||'')>(y.a||'')?1:reqName(x.r).localeCompare(reqName(y.r))));
@@ -1131,21 +1143,26 @@ async function aprXlsx(o){
    address on the form (the driver / the requestor). */
 const OFF={
   trips:{part:'trips',ui:'trip',name:'Trip Ticket',what:'trip ticket',who:'driver',view:'view-trip',icon:'truck'},
-  purchases:{part:'purchases',ui:'purch',name:'Purchase Requisition',what:'purchase requisition',who:'requestor',view:'view-purch',icon:'cart'}};
+  purchases:{part:'purchases',ui:'purch',name:'Purchase Requisition',what:'purchase requisition',who:'requestor',view:'view-purch',icon:'cart'},
+  // custodian (recruitment06) → Owner → released by the custodian, like the GBMA Withdrawal Form's workflow (user, 2026-12-17)
+  withdrawals:{part:'withdrawals',ui:'wdr',name:'Withdrawal',what:'withdrawal',who:'requestor',view:'view-wdr',icon:'box'}};
 const peso=v=>'₱'+(Number(v)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const offNum=v=>Number(String(v==null?'':v).replace(/[^\d.]/g,''))||0;
 const offName=r=>(r.jotform&&r.jotform.name)||reqName(r);
 const prItems=r=>(r.items||[]).map(i=>i.item).filter(Boolean);
+const wdItems=r=>(r.items||[]).filter(i=>i.item).map(i=>[i.qty,i.item].filter(Boolean).join(' × '));
+const relChip=r=>r.kind!=='withdrawal'||r.status!=='Approved'?'':r.released?` <span class="chip ok">${ic('check')}Released</span>`:` <span class="chip warn">${ic('clock')}To release</span>`;
+const canRelease=r=>r.kind==='withdrawal'&&r.status==='Approved'&&!r.released&&canEdit('withdrawals')&&myStep()!=='Owner';
 const tripCar=r=>[r.vehicle,r.plate].filter(Boolean).join(' · ');
-const offActs=(col,r)=>r.status==='Pending'&&canDecide(col)?`<button class="btn sm ok" data-act="off-decide" data-id="${r.id}" data-k="${col}:Approved">Approve</button><button class="btn sm bad-ghost" data-act="off-decide" data-id="${r.id}" data-k="${col}:Declined">Decline</button>`:'';
+const offActs=(col,r)=>canRelease(r)?`<button class="btn sm" data-act="wd-release" data-id="${r.id}">Mark as released</button>`:r.status==='Pending'&&canDecide(col)&&(col!=='withdrawals'||myTurn(r))?`<button class="btn sm ok" data-act="off-decide" data-id="${r.id}" data-k="${col}:Approved">Approve</button><button class="btn sm bad-ghost" data-act="off-decide" data-id="${r.id}" data-k="${col}:Declined">Decline</button>`:'';
 function offList(col){
   const f=UI[OFF[col].ui],q=f.q.trim().toLowerCase();
   return S[col].filter(r=>(!f.from||(r.date||'')>=f.from)&&(!f.to||(r.date||'')<=f.to)&&(!q||[offName(r),r.vehicle,r.plate,r.passengers,r.purpose,r.destination,...(r.items||[]).flatMap(i=>[i.item,i.purpose])].join(' ').toLowerCase().includes(q)))
     .sort((a,b)=>(b.filedAt||'')<(a.filedAt||'')?-1:1);
 }
 function offView(col){
-  const C=OFF[col],f=UI[C.ui],all=offList(col),list=all.filter(r=>f.tab==='All'||r.status===f.tab),trip=col==='trips';
-  let h=ph(C.name+'s',`From the GBMA ${C.name} form on Jotform. New ones appear here within about 5 minutes. Only the <b>Owner</b> approves or declines. Jotform then emails the ${C.who}.`,
+  const C=OFF[col],f=UI[C.ui],all=offList(col),list=all.filter(r=>f.tab==='All'||r.status===f.tab),trip=col==='trips',wd=col==='withdrawals';
+  let h=ph(C.name+'s',wd?'From the GBMA Withdrawal Form on Jotform (within about 5 minutes) and My Page. The <b>Custodian</b> approves first, then the <b>Owner</b>. After that, the Custodian releases the items.':`From the GBMA ${C.name} form on Jotform. New ones appear here within about 5 minutes. Only the <b>Owner</b> approves or declines. Jotform then emails the ${C.who}.`,
     `<button class="btn ghost" data-act="off-xlsx" data-k="${col}">${ic('download')}Download Excel</button>`+(window.HRIS_SB?`<button class="btn ghost" data-act="app-sync" data-k="requests" data-write>${ic('refresh')}REFRESH</button>`:''));
   h+=fbtnsHtml(C.ui,`Show ${C.what}s`,STATUS_BTNS.map(([v,i,t])=>[v,v==='All'?all.length:all.filter(r=>r.status===v).length,v==='All'?C.icon:i,t]),f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px;flex-wrap:wrap">${searchBox(`f-${C.ui}-q`,C.ui+'.q',f.q,trip?'Search driver, vehicle, passenger, purpose, destination':'Search requestor, item, purpose')}
@@ -1153,14 +1170,17 @@ function offView(col){
   if(!list.length)return h+emptyBlock(f.tab==='Pending'?'Nothing waiting for approval':`No ${C.what}s here`,'Try another tab, date or search.')+'</section>';
   const row=r=>`<tr class="click" data-act="${C.view}" data-id="${r.id}" tabindex="0"><td><div class="nm">${esc(offName(r))}</div><div class="sub">Filed ${fmtDT(r.filedAt)}</div></td>`+
     (trip?`<td class="num" style="white-space:nowrap"><b>${fmt(r.date)}</b><div class="sub">${esc(r.time||'')}</div></td><td>${esc(tripCar(r)||'—')}</td><td style="max-width:220px;overflow-wrap:anywhere">${esc(r.destination||'—')}</td><td style="max-width:260px;overflow-wrap:anywhere">${esc(r.purpose||'—')}<div class="sub">${r.passengers?'With '+esc(r.passengers):''}</div></td>`
+      :wd?`<td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td style="max-width:300px;overflow-wrap:anywhere">${esc(wdItems(r).slice(0,4).join(', ')||'—')}${prItems(r).length>4?` <span class="sub">and ${prItems(r).length-4} more</span>`:''}</td><td class="r num">${(r.items||[]).length}</td>`
       :`<td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td style="max-width:360px;overflow-wrap:anywhere">${esc(prItems(r).slice(0,3).join(', ')||'—')}${prItems(r).length>3?` <span class="sub">and ${prItems(r).length-3} more</span>`:''}</td><td class="r num">${(r.items||[]).length}</td><td class="r num"><b>${peso(r.total)}</b></td>`)+
-    `<td>${statusChip(r.status)}</td><td><div class="acts" data-write>${offActs(col,r)}</div></td></tr>`;
-  h+=`<div class="tw"><table class="tbl" style="min-width:1050px"><thead><tr>${trip?'<th>Driver</th><th>Departure</th><th>Vehicle</th><th>Destination</th><th>Purpose</th>':'<th>Requestor</th><th>Date of Request</th><th>Items</th><th class="r">No. of Items</th><th class="r">Total Amount</th>'}<th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody>
-    ${trip?'':`<tfoot><tr class="tk-total"><td colspan="3"><b>TOTAL · ${list.length} requisition${list.length===1?'':'s'}</b></td><td></td><td class="r num"><b>${peso(list.reduce((t,r)=>t+(r.total||0),0))}</b></td><td colspan="2"></td></tr></tfoot>`}</table></div>`;
+    `<td>${statusChip(r.status)}${wd?hrChip(r)+relChip(r):''}</td><td><div class="acts" data-write>${offActs(col,r)}</div></td></tr>`;
+  h+=`<div class="tw"><table class="tbl" style="min-width:${wd?820:1050}px"><thead><tr>${trip?'<th>Driver</th><th>Departure</th><th>Vehicle</th><th>Destination</th><th>Purpose</th>':wd?'<th>Requestor</th><th>Date Filed</th><th>Items</th><th class="r">No. of Items</th>':'<th>Requestor</th><th>Date of Request</th><th>Items</th><th class="r">No. of Items</th><th class="r">Total Amount</th>'}<th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody>
+    ${trip||wd?'':`<tfoot><tr class="tk-total"><td colspan="3"><b>TOTAL · ${list.length} requisition${list.length===1?'':'s'}</b></td><td></td><td class="r num"><b>${peso(list.reduce((t,r)=>t+(r.total||0),0))}</b></td><td colspan="2"></td></tr></tfoot>`}</table></div>`;
   return h+'</section>';
 }
 VIEWS.trips=()=>offView('trips');
 VIEWS.purchases=()=>offView('purchases');
+VIEWS.withdrawals=()=>offView('withdrawals');
+const wdTable=r=>`<div class="tw" style="margin:0"><table class="tbl" style="min-width:480px"><thead><tr><th>Item</th><th>Quantity</th><th>Remarks</th></tr></thead><tbody>${(r.items||[]).map(i=>`<tr><td class="nm">${esc(i.item||'—')}</td><td class="num">${esc(i.qty||'—')}</td><td>${esc(i.purpose||'—')}</td></tr>`).join('')}</tbody></table></div>`;
 const prTable=r=>`<div class="tw" style="margin:0"><table class="tbl" style="min-width:620px"><thead><tr><th>Item</th><th class="r">Qty</th><th>Unit</th><th class="r">Unit Price</th><th class="r">Amount</th><th>Purpose</th></tr></thead><tbody>
   ${(r.items||[]).map(i=>`<tr><td class="nm">${esc(i.item||'—')}</td><td class="r num">${esc(i.qty||'—')}</td><td>${esc(i.unit||'—')}</td><td class="r num">${i.price?peso(offNum(i.price)):'—'}</td><td class="r num">${peso(offNum(i.qty)*offNum(i.price))}</td><td>${esc(i.purpose||'—')}</td></tr>`).join('')}</tbody>
   <tfoot><tr class="tk-total"><td colspan="4"><b>TOTAL</b></td><td class="r num"><b>${peso(r.total)}</b></td><td></td></tr></tfoot></table></div>`;
@@ -1168,6 +1188,7 @@ const tripKv=r=>[['Driver',offName(r)],['Date of departure',fmt(r.date)],['Time 
 // what happened to the email, which Jotform sends
 function offMail(col,r){
   const to=(r.jotform&&r.jotform.email)||'',w=OFF[col].who;
+  if(r.kind==='withdrawal'&&r.source!=='hris')return r.status==='Declined'?(r.decidedVia==='jotform'||(r.jotformPush||{}).result==='sent'?`Declined in Jotform too, which emails the ${w}${to?` at ${to}`:''}.`:`Please tell the ${w} yourself if Jotform does not email them.`):r.status==='Pending'?'None yet.':r.decidedVia==='jotform'?'Approved and signed in Jotform.':`Approved here. Jotform still asks for the Owner’s signature there, so please tell the ${w} yourself.`;
   if(r.source==='hris')return`Filed in the HRIS. No email is sent; the ${w} sees the decision on My Page.`;
   if(r.status==='Pending')return`After the Owner decides, Jotform emails the ${w}${to?` at ${to}`:''}.`;
   if(r.decidedVia==='jotform')return'Decided in Jotform, which sent its usual email.';
@@ -1175,50 +1196,68 @@ function offMail(col,r){
   return p.result==='sent'?`Sent to Jotform on ${fmtDT(p.at)}. Jotform emails the ${w}${to?` at ${to}`:''}.`:`Jotform: ${p.result}. Please tell the ${w} yourself.`;
 }
 function viewOffice(col,id){
-  const r=S[col].find(x=>x.id===id),C=OFF[col];if(!r||!canView(C.part))return;const trip=col==='trips',j=r.jotform||{};
+  const r=S[col].find(x=>x.id===id),C=OFF[col];if(!r||!canView(C.part))return;const trip=col==='trips',wd=col==='withdrawals',j=r.jotform||{},h1=wd&&(r.hrApproval||((r.jotformDecision||{}).steps||[]).find(x=>x.outcome==='Approved'));
   const kv=([l,v])=>`<div><dt>${l}</dt><dd style="white-space:pre-wrap;overflow-wrap:anywhere">${v?esc(v):'—'}</dd></div>`;
   openModal({title:`${C.name} · ${esc(offName(r))}`,wide:1,
-    body:`<div style="display:flex;gap:8px;flex-wrap:wrap">${statusChip(r.status)}</div>
+    body:`<div style="display:flex;gap:8px;flex-wrap:wrap">${statusChip(r.status)}${wd?hrChip(r)+relChip(r):''}</div>
     <dl class="kv">${(trip?tripKv(r):[['Requestor',offName(r)],['Date of request',fmt(r.date)]]).map(kv).join('')}${kv(['Email',j.email])}${kv(['Filed on',fmtDT(r.filedAt)])}
     <div><dt>Status</dt><dd>${esc(r.status)}${r.decidedAt?` by ${decider(r)} · ${fmtTs(r.decidedAt)}`:''}</dd></div><div><dt>Email to ${C.who}</dt><dd>${esc(offMail(col,r))}</dd></div>
-    ${r.remarks?`<div style="grid-column:1/-1"><dt>Owner remarks</dt><dd style="white-space:pre-wrap">${esc(r.remarks)}</dd></div>`:''}</dl>
-    ${trip?`<section class="sect"><h4>Attachments</h4>${(r.attachments||[]).length?attList(col,r):'<p class="help" style="margin:0;color:var(--muted)">No file attached.</p>'}</section>`:`<section class="sect"><h4>Items requested</h4>${prTable(r)}</section>`}
+    ${h1?`<div><dt>Custodian approval</dt><dd>${r.hrApproval?'In the HRIS':esc(h1.by)+' on Jotform'} · ${fmtTs(h1.at)}${h1.remarks||h1.comment?`<br>“${esc(h1.remarks||h1.comment)}”`:''}</dd></div>`:''}${r.released?`<div><dt>Released</dt><dd style="white-space:pre-wrap">${fmtTs(r.released.at)}${r.released.via==='jotform'?' · marked complete in Jotform':''}${r.released.qty?`\nQuantity released: ${esc(r.released.qty)}`:''}${r.released.remarks?`\n${esc(r.released.remarks)}`:''}</dd></div>`:''}
+    ${r.remarks?`<div style="grid-column:1/-1"><dt>${wd&&r.decidedName!=='Owner'?'Remarks':'Owner remarks'}</dt><dd style="white-space:pre-wrap">${esc(r.remarks)}</dd></div>`:''}</dl>
+    ${trip?`<section class="sect"><h4>Attachments</h4>${(r.attachments||[]).length?attList(col,r):'<p class="help" style="margin:0;color:var(--muted)">No file attached.</p>'}</section>`:`<section class="sect"><h4>Items requested</h4>${wd?wdTable(r):prTable(r)}</section>${wd?`<section class="sect"><h4>Attachments</h4>${attList(col,r)}</section>`:''}`}
     ${j.submissionId?`<p style="margin:8px 0 0"><a class="link" href="https://www.jotform.com/inbox/${JF_FORMS[col]}/${esc(j.submissionId)}" target="_blank" rel="noopener">${ic('ext')}Open in Jotform</a></p>`:''}`,
-    foot:`<button type="button" class="btn ghost left" data-close>Close</button>${r.status==='Pending'&&canDecide(col)?`<button type="button" class="btn bad-ghost" data-write id="of-dec">Decline</button><button type="button" class="btn ok" data-write id="of-app">Approve</button>`:''}`,
+    foot:`<button type="button" class="btn ghost left" data-close>Close</button>${canRelease(r)?`<button type="button" class="btn" data-write data-act="wd-release" data-id="${r.id}">Mark as released</button>`:''}${r.status==='Pending'&&canDecide(col)&&(!wd||myTurn(r))?`<button type="button" class="btn bad-ghost" data-write id="of-dec">Decline</button><button type="button" class="btn ok" data-write id="of-app">Approve</button>`:''}`,
     onOpen:f=>{const b=(s,st)=>{const el=f.querySelector(s);if(el)el.onclick=()=>decideOffice(id,col+':'+st)};b('#of-app','Approved');b('#of-dec','Declined')}});
   resolveNames();
 }
+// the custodian hands over the items of an approved withdrawal
+function releaseWd(id){
+  const r=S.withdrawals.find(x=>x.id===id);if(!r||!canRelease(r))return;
+  openModal({title:'Mark as released',submitLabel:'Mark as released',submitClass:'ok',
+    body:`<dl class="summary"><dt>Requestor</dt><dd>${esc(offName(r))}</dd><dt>Date of request</dt><dd>${fmt(r.date)}</dd></dl>${wdTable(r)}`+
+      field({id:'wd-q',name:'qty',label:'Quantity released',req:1,value:'All items as requested',help:'If you released less, type what was given, for example: Bond paper 1 of 2.'})+field({id:'wd-r',name:'remarks',label:'Custodian remarks (optional)',type:'textarea',attrs:'style="min-height:70px"'}),
+    onSubmit:async fd=>{const now=S.withdrawals.find(x=>x.id===id);if(!now||!canRelease(now)){toast('This withdrawal was already released.',{kind:'bad'});return}
+      const prev=clone(now);await save('withdrawals',{...clone(now),released:{at:new Date().toISOString(),by:MEID,via:'hris',qty:String(fd.get('qty')).trim(),remarks:String(fd.get('remarks')||'').trim()}});
+      toast(`Withdrawal of ${offName(now)} marked as released.`,{undo:()=>save('withdrawals',prev)})}});
+}
 function decideOffice(id,k){
   const[col,status]=k.split(':'),C=OFF[col],rec=S[col].find(x=>x.id===id),dec=status==='Declined';if(!rec)return;
-  if(!canDecide(col))return toast(`Only the Owner (${APPROVERS.Owner}) can approve or decline a ${C.what}.`,{kind:'bad'});
+  const wd=col==='withdrawals',first=wd&&myStep()!=='Owner',by=first?'Custodian':'Owner';
+  if(!canDecide(col))return toast(wd?'Only the Custodian and the Owner can approve or decline a withdrawal.':`Only the Owner (${APPROVERS.Owner}) can approve or decline a ${C.what}.`,{kind:'bad'});
   if(rec.status!=='Pending')return toast(`This ${C.what} is already ${rec.status.toLowerCase()}.`);
+  if(first&&hrStep(rec))return toast('The Custodian already approved this withdrawal. It now needs the Owner’s approval.');
+  if(wd&&!first&&!dec&&!hrStep(rec))return toast('The Custodian has to approve this withdrawal first. You can approve it after that.',{kind:'bad'});
   openModal({title:`${dec?'Decline':'Approve'} ${C.what}`,wide:col==='purchases'?1:0,
-    body:(col==='trips'?`<dl class="summary">${tripKv(rec).filter(x=>x[1]).map(([l,v])=>`<dt>${l}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`:`<dl class="summary"><dt>Requestor</dt><dd>${esc(offName(rec))}</dd><dt>Date of request</dt><dd>${fmt(rec.date)}</dd></dl>${prTable(rec)}`)+
-      `<div class="silline">${ic('info')}<span>You are ${dec?'declining':'approving'} as the <b>Owner</b>. This is final. ${rec.source==='hris'?`It was filed in the HRIS, so no email is sent. The ${C.who} sees the decision on My Page.`:`It goes to Jotform within about 5 minutes${dec&&col==='trips'?'. Please also tell the driver, because Jotform has not sent an email for a declined trip ticket before.':`, and Jotform emails the ${C.who}.`}`}</span></div>`+
+    body:(col==='trips'?`<dl class="summary">${tripKv(rec).filter(x=>x[1]).map(([l,v])=>`<dt>${l}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`:`<dl class="summary"><dt>Requestor</dt><dd>${esc(offName(rec))}</dd><dt>Date of request</dt><dd>${fmt(rec.date)}</dd></dl>${wd?wdTable(rec):prTable(rec)}`)+
+      `<div class="silline">${ic('info')}<span>You are ${dec?'declining':'approving'} as the <b>${by}</b>. ${first&&!dec?'It stays pending until the <b>Owner</b> also approves.':'This is final.'} ${first&&!dec?'':wd&&!dec?rec.source==='hris'?'The Custodian releases the items next.':'The Custodian releases the items next. Jotform still asks for the Owner’s signature there, because the HRIS does not sign for you.':rec.source==='hris'?`It was filed in the HRIS, so no email is sent. The ${C.who} sees the decision on My Page.`:`It goes to Jotform within about 5 minutes${dec&&col==='trips'?'. Please also tell the driver, because Jotform has not sent an email for a declined trip ticket before.':`, and Jotform emails the ${C.who}.`}`}</span></div>`+
       field({id:'dc-rem',name:'remarks',label:dec?'Reason for declining':'Remarks (optional)',type:'textarea',req:dec,attrs:'style="min-height:80px"',help:rec.source==='hris'?`The ${C.who} sees this on My Page.`:'This is also saved as a comment in Jotform.'}),
     submitLabel:dec?'Decline':'Approve',submitClass:dec?'bad':'ok',
     onSubmit:async fd=>{
       const now=S[col].find(x=>x.id===id);if(!now||now.status!=='Pending'){toast(`This ${C.what} was already decided.`,{kind:'bad'});return}
-      const prev=clone(now);await save(col,{...clone(now),status,remarks:String(fd.get('remarks')||'').trim(),decidedAt:new Date().toISOString(),decidedBy:MEID,decidedName:'Owner'});
+      if(first&&hrStep(now)){toast('The Custodian already approved this withdrawal.',{kind:'bad'});return}
+      if(first&&!dec){const prev=clone(now);await save(col,{...clone(now),hrApproval:{by:MEID,name:'Custodian',email:ME.email||'',at:new Date().toISOString(),remarks:String(fd.get('remarks')||'').trim()}});return void toast('Approved by the Custodian. It now waits for the Owner’s approval.',{undo:()=>{const c=S[col].find(x=>x.id===id);if(c&&c.jotformPushHR)return toast('This was already sent to Jotform, so it cannot be undone.',{kind:'bad'});return save(col,prev)}})}
+      const prev=clone(now);await save(col,{...clone(now),status,remarks:String(fd.get('remarks')||'').trim(),decidedAt:new Date().toISOString(),decidedBy:MEID,decidedName:by});
       toast(`${C.name} of ${offName(now)} ${status.toLowerCase()}.`,{undo:()=>{const c=S[col].find(x=>x.id===id);if(c&&c.jotformPush)return toast('This was already sent to Jotform, so it cannot be undone.',{kind:'bad'});return save(col,prev)}});
     }});
 }
 async function offXlsx(col){
-  const C=OFF[col],f=UI[C.ui],trip=col==='trips',list=offList(col).filter(r=>f.tab==='All'||r.status===f.tab);if(!list.length){toast(`There are no ${C.what}s to download.`,{kind:'bad'});return}
+  const C=OFF[col],f=UI[C.ui],trip=col==='trips',wd=col==='withdrawals',list=offList(col).filter(r=>f.tab==='All'||r.status===f.tab);if(!list.length){toast(`There are no ${C.what}s to download.`,{kind:'bad'});return}
   const dl=window.claude&&typeof window.claude.use==='function'?await window.claude.use('downloads').catch(()=>null):null;
   if(!dl){toast('Excel export is not available in this view.',{kind:'bad'});return}
   let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
-  const d=v=>v?fmt(v):'',end=r=>[r.status,r.status==='Pending'?'':r.decidedVia==='jotform'?'Owner (Jotform)':r.decidedName||'',d(aprDay(r.decidedAt)),r.remarks||''];
+  const d=v=>v?fmt(v):'',end=r=>[r.status,r.status==='Pending'?'':r.decidedVia==='jotform'?wd?'Jotform':'Owner (Jotform)':r.decidedName||'',d(aprDay(r.decidedAt)),r.remarks||''];
   const COLS=trip?['DATE OF DEPARTURE','NAME','TIME','VEHICLE','PLATE NO.','MILEAGE BEFORE TRIP','PASSENGER(S)','DESTINATION','PURPOSE','DATE FILED','STATUS','DECIDED BY','DECIDED ON','REMARKS']
+    :wd?['DATE OF REQUEST','NAME','ITEM','QUANTITY','ITEM REMARKS','STATUS','DECIDED BY','DECIDED ON','REMARKS','RELEASED ON','QUANTITY RELEASED','CUSTODIAN REMARKS']
     :['DATE OF REQUEST','NAME','ITEM','QTY','UNIT','UNIT PRICE','AMOUNT','PURPOSE','REQUISITION TOTAL','STATUS','DECIDED BY','DECIDED ON','REMARKS'];
   // requisitions: one row per item; the requisition's total is on its first row only, so the column can be summed
   const rows=trip?list.map(r=>[d(r.date),offName(r),r.time||'',r.vehicle||'',r.plate||'',offNum(r.mileage)||'',r.passengers||'',r.destination||'',r.purpose||'',d(aprDay(r.filedAt)),...end(r)])
+    :wd?list.flatMap(r=>(r.items||[]).map(i=>[d(r.date),offName(r),i.item,i.qty||'',i.purpose||'',...end(r),...(r.released?[d(aprDay(r.released.at)),r.released.qty||'',r.released.remarks||'']:['','',''])]))
     :list.flatMap(r=>(r.items||[]).map((i,n)=>[d(r.date),offName(r),i.item,offNum(i.qty)||i.qty||'',i.unit,offNum(i.price),r2(offNum(i.qty)*offNum(i.price)),i.purpose,n?'':r.total,...end(r)]));
-  const body=trip?rows:rows.concat([['TOTAL','','','','','',r2(rows.reduce((t,x)=>t+x[6],0)),'',r2(list.reduce((t,r)=>t+(r.total||0),0)),'','','','']]);
+  const body=trip||wd?rows:rows.concat([['TOTAL','','','','','',r2(rows.reduce((t,x)=>t+x[6],0)),'',r2(list.reduce((t,r)=>t+(r.total||0),0)),'','','','']]);
   const aoa=xlInfo(C.name.toUpperCase()+'S',[['COVERED PERIOD:',f.from||f.to?`${f.from?fmt(f.from):'Start'} – ${f.to?fmt(f.to):'Latest'}`:'All dates'],['STATUS:',f.tab],['SEARCH:',f.q.trim()]]).concat([COLS],body);
-  const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=(trip?[20,28,11,18,14,13,30,34,44,14,12,18,14,30]:[20,28,34,8,10,12,13,34,15,12,18,14,30]).map(w=>({wch:w}));
-  if(!trip)for(let r=aoa.length-body.length;r<aoa.length;r++)[5,6,8].forEach(c=>{const x=ws[X.utils.encode_cell({r,c})];if(x&&x.t==='n')x.z='#,##0.00'});
-  ws['!autofilter']={ref:X.utils.encode_range({s:{r:aoa.length-body.length-1,c:0},e:{r:aoa.length-(trip?1:2),c:COLS.length-1}})};
+  const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=(trip?[20,28,11,18,14,13,30,34,44,14,12,18,14,30]:wd?[18,28,34,14,38,12,24,14,30,14,28,30]:[20,28,34,8,10,12,13,34,15,12,18,14,30]).map(w=>({wch:w}));
+  if(!trip&&!wd)for(let r=aoa.length-body.length;r<aoa.length;r++)[5,6,8].forEach(c=>{const x=ws[X.utils.encode_cell({r,c})];if(x&&x.t==='n')x.z='#,##0.00'});
+  ws['!autofilter']={ref:X.utils.encode_range({s:{r:aoa.length-body.length-1,c:0},e:{r:aoa.length-(trip||wd?1:2),c:COLS.length-1}})};
   const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,C.name+'s');wb.Props={Title:C.name+'s',Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
   const name=`GBMA ${C.name}s ${f.tab} ${today()}.xlsx`;
   try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Exported ${list.length} ${C.what}${list.length===1?'':'s'} to ${name}.`)}
@@ -1243,6 +1282,7 @@ VIEWS.dashboard=function(){
     ${tile(c.memos,'Open Disciplinary Cases','memos')}
     ${tile(c.trips,'Pending Trip Tickets','trips')}
     ${tile(c.purchases,'Pending Purchase Requisitions','purchases')}
+    ${tile(c.withdrawals,'Pending Withdrawals','withdrawals')}
   </div>`;
   h+=`<section class="card" data-write><h3>Quick Actions</h3><div class="qa">
     <button class="btn" data-act="add-emp">Add Employee</button>
@@ -3413,7 +3453,7 @@ VIEWS.settings=function(){
   return h;
 };
 // My Page: the account's own 201 file and the requests the person may file for themselves
-const SELF_KINDS={leaves:'Leave',overtime:'Overtime',permits:'Permit to Work',trips:'Trip Ticket',purchases:'Purchase Requisition'};
+const SELF_KINDS={leaves:'Leave',overtime:'Overtime',permits:'Permit to Work',trips:'Trip Ticket',purchases:'Purchase Requisition',withdrawals:'Withdrawal'};
 const selfSummary=u=>u.employeeId?`<div class="sub"><b style="color:var(--ink)">My Page</b>: ${esc(fullName(EMP[u.employeeId]))} · ${(u.selfFile||[]).length?'can file '+Object.keys(SELF_KINDS).filter(k=>u.selfFile.includes(k)).map(k=>SELF_KINDS[k]).join(', '):'view only'}</div>`:'';
 function selfGrid(u){
   const linked=u&&u.employeeId,on=k=>linked?(u.selfFile||[]).includes(k):true;
@@ -3434,7 +3474,7 @@ function wireSelf(f,u){
    Office staff are employees too (user, 2026-12-17): an account linked to its own 201 file in Settings sees that file,
    its leave credits, requests and memos, and files requests here. Everything comes from and goes through the server
    function hris-me, which only gives the signed-in person their own records. New requests are ordinary Pending records,
-   so they appear in Approvals at once. They are not in Jotform. */
+   so they appear in Approvals at once. The Jotform sync copies them to their Jotform form. */
 let MYD=null,MYERR='',MYTAB='requests',MYLOAD=false;
 async function myLoad(){
   if(MYLOAD)return;MYLOAD=true;
@@ -3445,7 +3485,7 @@ async function myLoad(){
 setInterval(()=>{if(route==='me'&&MYD&&!document.hidden&&!MD.open)myLoad()},60000);
 // run fn with the person's own leaves, so the credits are computed the same way as in their 201 file
 function withMine(fn){const k=S.leaves;S.leaves=MYD.ownLeaves||[];try{return fn()}finally{S.leaves=k}}
-const myStatus=r=>statusChip(r.status)+(r.status==='Pending'&&r.hrOk?`<div class="sub">HR approved · For Final Approval</div>`:'')+(r.remarks?`<div class="sub" style="max-width:240px;overflow-wrap:anywhere">“${esc(r.remarks)}”</div>`:'');
+const myStatus=r=>statusChip(r.status)+(r.status==='Pending'&&r.hrOk?`<div class="sub">${r.step1||'HR'} approved · For Final Approval</div>`:'')+(r.released?`<div class="sub">Released ${fmtTs(r.released)}</div>`:'')+(r.remarks?`<div class="sub" style="max-width:240px;overflow-wrap:anywhere">“${esc(r.remarks)}”</div>`:'');
 function myRequests(){
   const L=[];
   MYD.leaves.forEach(r=>L.push(['Leave','cal',r,`${r.type} · ${fmt(r.from)}${r.to!==r.from?' – '+fmt(r.to):''} (${r.days} day${r.days===1?'':'s'})`,r.reason]));
@@ -3453,6 +3493,7 @@ function myRequests(){
   MYD.permits.forEach(r=>L.push(['Permit to Work','hat',{...r,status:r.status==='Approved'?'Issued':r.status},`${r.no} · back on ${fmt(r.returnDate)}`,`${r.leaveType} leave ${fmt(r.leaveFrom)} – ${fmt(r.leaveTo)}`]));
   (MYD.trips||[]).forEach(r=>L.push(['Trip Ticket','truck',r,`${fmt(r.date)} ${r.time} · ${r.destination}`,r.purpose]));
   (MYD.purchases||[]).forEach(r=>L.push(['Purchase Requisition','cart',r,r.items.slice(0,3).join(', ')+(r.items.length>3?` and ${r.items.length-3} more`:''),peso(r.total)]));
+  (MYD.withdrawals||[]).forEach(r=>L.push(['Withdrawal','box',{...r,step1:'Custodian'},r.items.slice(0,4).join(', ')+(r.items.length>4?` and ${r.items.length-4} more`:''),'']));
   L.sort((a,b)=>(b[2].filedAt||'')<(a[2].filedAt||'')?-1:1);
   if(!L.length)return emptyBlock('No requests yet','Requests you file appear here with their status.');
   return`<div class="tw"><table class="tbl" style="min-width:760px"><thead><tr><th>Request</th><th>Details</th><th>Filed</th><th>Status</th></tr></thead><tbody>${L.map(([k,i,r,d,w])=>`<tr><td style="white-space:nowrap"><span class="chip">${ic(i)}${k}</span></td><td style="max-width:380px"><div class="nm" style="overflow-wrap:anywhere">${esc(d)}</div><div class="sub" style="overflow-wrap:anywhere">${esc(w||'')}</div></td><td class="num" style="white-space:nowrap">${fmtDT(r.filedAt)}</td><td>${myStatus(r)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -3498,28 +3539,30 @@ function myFile(kind){
   const T=(id,name,label,o={})=>field({id:'mr-'+id,name,label,...o}),att=`<div class="field full"><label for="mr-att">Attachments (optional)</label><input id="mr-att" name="att" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp"><p class="help">PDF, JPG or PNG. Up to 3 files, 5 MB each.${kind==='permits'?' For sick leave, attach the medical or fit-to-work certificate.':''}</p></div>`;
   const used=new Set(MYD.permits.filter(p=>p.status!=='Declined').map(p=>p.leaveId)),lv=MYD.leaves.filter(l=>l.status!=='Declined'&&!used.has(l.id));
   if(kind==='permits'&&!lv.length)return toast('A permit to work is for returning from a leave. File the leave first.',{kind:'bad'});
-  const item=()=>`<div class="pr-line" style="display:grid;grid-template-columns:2fr .7fr .8fr 1fr 2fr auto;gap:8px;align-items:center;min-width:640px">${[['item','Item','text'],['qty','Qty','number'],['unit','Unit','text'],['price','Unit price','number'],['purpose','Purpose','text']].map(([k,l,y])=>`<input data-k="${k}" type="${y}" ${y==='number'?'min="0" step="any"':''} aria-label="${l}" placeholder="${l}">`).join('')}<button type="button" class="icon-btn" data-x aria-label="Remove item">${ic('x')}</button></div>`;
+  const wline=()=>`<div class="pr-line" style="display:grid;grid-template-columns:2fr 1fr 2fr auto;gap:8px;align-items:center;min-width:520px">${[['item','Item'],['qty','Quantity'],['purpose','Remarks']].map(([k,l])=>`<input data-k="${k}" type="text" aria-label="${l}" placeholder="${k==='qty'?'Quantity, e.g. 1 box':l}">`).join('')}<button type="button" class="icon-btn" data-x aria-label="Remove item">${ic('x')}</button></div>`;
+  const item=()=>kind==='withdrawals'?wline():`<div class="pr-line" style="display:grid;grid-template-columns:2fr .7fr .8fr 1fr 2fr auto;gap:8px;align-items:center;min-width:640px">${[['item','Item','text'],['qty','Qty','number'],['unit','Unit','text'],['price','Unit price','number'],['purpose','Purpose','text']].map(([k,l,y])=>`<input data-k="${k}" type="${y}" ${y==='number'?'min="0" step="any"':''} aria-label="${l}" placeholder="${l}">`).join('')}<button type="button" class="icon-btn" data-x aria-label="Remove item">${ic('x')}</button></div>`;
   const body={
     leaves:()=>T('type','type','Leave type',{type:'select',req:1,opts:LEAVE_TYPES})+T('from','from','From',{type:'date',req:1,value:t})+T('to','to','To',{type:'date',req:1,value:t})+T('reason','reason','Reason',{type:'textarea',full:1,req:1})+`<p class="help full" id="mr-info" style="margin:0;font-weight:600;grid-column:1/-1"></p>`+att,
     overtime:()=>T('date','date','Date of overtime',{type:'date',req:1,value:t})+T('hours','hours','Hours',{type:'number',req:1,attrs:'min="0.5" max="24" step="0.5"'})+T('reason','reason','Reason',{type:'textarea',full:1,req:1}),
     permits:()=>T('leave','leaveId','Leave you are returning from',{type:'select',req:1,full:1,opts:lv.map(l=>[l.id,`${l.type} · ${fmt(l.from)} – ${fmt(l.to)} (${l.status})`]),value:lv[0].id})+T('ret','returnDate','Date returning to work',{type:'date',req:1,value:nextWorkday(lv[0].to)})+T('note','note','Note (optional)',{type:'textarea',full:1})+att,
     trips:()=>T('date','date','Date of departure',{type:'date',req:1,value:t})+T('time','time','Time of departure',{type:'time',req:1})+T('veh','vehicle','Vehicle',{req:1})+T('plate','plate','Plate number')+T('mil','mileage','Mileage before trip')+T('pass','passengers','Passenger(s)')+T('dest','destination','Destination(s)',{req:1,full:1})+T('purp','purpose','Purpose of trip',{type:'textarea',req:1,full:1})+att,
+    withdrawals:()=>`<div class="field full" id="mr-items"><label>Items to withdraw</label><div style="overflow:auto"><div id="mr-lines" style="display:grid;gap:8px;padding:2px">${item()}</div></div><div style="margin-top:8px"><button type="button" class="btn sm ghost" id="mr-add">${ic('plus')}Add item</button></div></div>`+att,
     purchases:()=>`<div class="field full" id="mr-items"><label>Items</label><div style="overflow:auto"><div id="mr-lines" style="display:grid;gap:8px">${item()}</div></div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><button type="button" class="btn sm ghost" id="mr-add">${ic('plus')}Add item</button><b id="mr-total" class="num"></b></div></div>`
   }[kind]();
   const lines=f=>[...f.querySelectorAll('.pr-line')].map(r=>Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i=>[i.dataset.k,i.value.trim()])));
-  openModal({title:`File ${kind==='overtime'?'Overtime':'a '+C}`,wide:kind==='purchases'||kind==='trips'?1:0,submitLabel:'Submit for approval',
-    body:`<div class="fg">${body}</div><p class="help" style="margin:12px 0 0">${kind==='trips'||kind==='purchases'?'This goes to the Owner for approval.':'This goes to HR, then to the Owner for final approval.'} You will see the decision on My Page${kind==='overtime'?', and it is also emailed to you':''}.</p>`,
+  openModal({title:`File ${kind==='overtime'?'Overtime':'a '+C}`,wide:['purchases','trips','withdrawals'].includes(kind)?1:0,submitLabel:'Submit for approval',
+    body:`<div class="fg">${body}</div><p class="help" style="margin:12px 0 0">${kind==='trips'||kind==='purchases'?'This goes to the Owner for approval.':kind==='withdrawals'?'This goes to the Custodian, then to the Owner for final approval.':'This goes to HR, then to the Owner for final approval.'} You will see the decision on My Page${kind==='overtime'?', and it is also emailed to you':''}.</p>`,
     onOpen:f=>{
       if(kind==='leaves'){const u=()=>{const part=['Half Day','Undertime'].includes(f.type.value);f.to.closest('.field').hidden=part;if(part||f.to.value<f.from.value)f.to.value=f.from.value;const n=part?.5:leaveDays(f.from.value,f.to.value),pool=creditPool(MYD.profile,f.type.value);
           let x='';if(pool){const s=withMine(()=>creditInfo(MYD.profile,pool));x=s?s.eligible?` · ${f2(s.available)} ${POOL_LABEL[pool]} credit${s.available===1?'':'s'} left`:` · ${notEligibleText(s,MYD.profile)}`:''}
           f.querySelector('#mr-info').textContent=`${n} day${n===1?'':'s'}${part?'':' (Sundays excluded)'}${x}`};f.addEventListener('change',u);u()}
       if(kind==='permits')f.leaveId.addEventListener('change',()=>{const l=lv.find(x=>x.id===f.leaveId.value);if(l)f.returnDate.value=nextWorkday(l.to)});
-      if(kind==='purchases'){const box=f.querySelector('#mr-lines'),sum=()=>{f.querySelector('#mr-total').textContent='Total: '+peso(lines(f).reduce((s,i)=>s+(+i.qty||0)*(+i.price||0),0))};
+      if(kind==='purchases'||kind==='withdrawals'){const box=f.querySelector('#mr-lines'),sum=()=>{if(kind==='purchases')f.querySelector('#mr-total').textContent='Total: '+peso(lines(f).reduce((s,i)=>s+(+i.qty||0)*(+i.price||0),0))};
         f.querySelector('#mr-add').onclick=()=>{box.insertAdjacentHTML('beforeend',item());box.lastElementChild.querySelector('input').focus()};
         box.addEventListener('click',ev=>{const b=ev.target.closest('[data-x]');if(b&&box.children.length>1){b.closest('.pr-line').remove();sum()}});box.addEventListener('input',sum);sum()}
     },
     onSubmit:async(fd,f)=>{
-      const data=kind==='purchases'?{items:lines(f)}:Object.fromEntries([...fd.entries()].filter(([k])=>k!=='att'));
+      const data=kind==='purchases'||kind==='withdrawals'?{items:lines(f)}:Object.fromEntries([...fd.entries()].filter(([k])=>k!=='att'));
       if(kind==='leaves'&&data.to<data.from){setErr(f.querySelector('#mr-to'),'The end date must be on or after the start date.');return false}
       const fl=f.querySelector('#mr-att'),pick=fl?[...fl.files]:[];
       if(pick.length>3){setErr(fl,'Attach up to 3 files.');return false}
@@ -3534,7 +3577,7 @@ const accessOpts=[['custom','Custom – choose the parts and sites below'],['adm
 function accessGrid(a,email){
   const sites=allSites();
   // an account from before per-part access starts with what it has now
-  const cur=p=>a?(a[p]||(OFF[p]?offFallback(email):p==='approvals'?apprFallback(a,email):{view:false,edit:false,sites:null})):{view:true,edit:true,sites:null};
+  const cur=p=>a?(a[p]||(OFF[p]?offFallback(email,p):p==='approvals'?apprFallback(a,email):{view:false,edit:false,sites:null})):{view:true,edit:true,sites:null};
   return`<div class="field full" id="us-grid"><label>Parts of the HRIS</label>
     <div class="tw"><table class="tbl acc-tbl"><thead><tr><th>Part</th><th class="c">View</th><th class="c">Edit</th><th>Sites</th></tr></thead><tbody>
     ${Object.keys(PARTS).map(p=>{const x=cur(p);return`<tr><td class="nm">${PARTS[p]}</td>
@@ -4703,7 +4746,7 @@ function viewPermit(id){
       b('#vp-copy',async()=>{try{await navigator.clipboard.writeText(ptwText(p));toast('Permit text copied.')}catch(err){const r=document.createRange();r.selectNodeContents(f.querySelector('.memo-doc'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Text selected. Press Ctrl+C to copy.')}})}});
   resolveNames();
 }
-const JF_FORMS={leaves:'261329099923466',permits:'261331432840448',overtime:'263009342008044',trips:'261328016783054',purchases:'261331368603049'};
+const JF_FORMS={leaves:'261329099923466',permits:'261331432840448',overtime:'263009342008044',trips:'261328016783054',purchases:'261331368603049',withdrawals:'261333015980452'};
 /* Decisions made in the Jotform approval workflow (HR Staff, then Gladys Espedillon) come in as r.jotformDecision */
 const decider=r=>r.decidedVia==='jotform'?esc([...new Set(((r.jotformDecision||{}).steps||[]).map(x=>x.by))].join(', ')||'Jotform')+' on Jotform':byName(r);
 function jfApproval(r){
@@ -4752,9 +4795,9 @@ function viewLeave(id){
 }
 function viewAtt(ref,fid){
   const[col,rid]=ref.split(':');const r=S[col].find(x=>x.id===rid);if(!r)return;const f=(r.attachments||[]).find(x=>x.id===fid);if(!f)return;
-  const url='/_blob/'+f.id;const back=()=>col==='leaves'?viewLeave(rid):viewPermit(rid);
+  const url='/_blob/'+f.id;const back=()=>OFF[col]?viewOffice(col,rid):col==='leaves'?viewLeave(rid):viewPermit(rid);
   openModal({title:`Attachment · ${esc(f.name)}`,wide:1,
-    body:`<dl class="summary"><dt>Employee</dt><dd>${esc(reqName(r))}</dd><dt>Request</dt><dd>${esc(col==='leaves'?r.type+' leave, '+fmt(r.from)+' – '+fmt(r.to):r.no+' · Permit to Work after '+(r.leaveType||'')+' leave')}</dd><dt>File</dt><dd>${esc(f.name)} · ${fsize(f.size||0)}</dd></dl>
+    body:`<dl class="summary"><dt>Employee</dt><dd>${esc(reqName(r))}</dd><dt>Request</dt><dd>${esc(col==='leaves'?r.type+' leave, '+fmt(r.from)+' – '+fmt(r.to):OFF[col]?OFF[col].name+', '+fmt(r.date):r.no+' · Permit to Work after '+(r.leaveType||'')+' leave')}</dd><dt>File</dt><dd>${esc(f.name)} · ${fsize(f.size||0)}</dd></dl>
       ${/^image\//.test(f.type)?`<img src="${esc(url)}" alt="Attachment ${esc(f.name)}" style="width:100%;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)">`
       :`<div class="empty" style="border:1px dashed var(--line);border-radius:12px">${ic('pdf')}<strong>PDF document</strong>Open it in a new tab to view or download it.</div>`}`,
     foot:`<button type="button" class="btn ghost left" id="va-back">Back to request</button><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${ic('ext')}Open in new tab</a>`,
@@ -5750,7 +5793,7 @@ async function syncJotform(el){
   if(!window.HRIS_SB)return;el.disabled=true;const t=el.innerHTML;el.textContent='Refreshing…';
   const req=el.dataset.k==='requests';
   try{const{data,error}=await window.HRIS_SB.functions.invoke('jotform-sync',{body:req?{only:'requests'}:{only:'applicants'}});if(error)throw error;
-    if(req){const w=k=>(data[k]||{}).written||0,dd=k=>(data[k]||{}).decided||0,n=w('leaves')+w('permits')+w('overtime')+w('trips')+w('purchases'),dn=dd('leaveDecisions')+dd('permitDecisions')+dd('overtimeDecisions')+dd('tripsDecisions')+dd('purchasesDecisions');toast(n||dn?`${n} request${n===1?'':'s'} added or updated${dn?`, ${dn} decided in Jotform`:''}.`:'No new requests.')}
+    if(req){const w=k=>(data[k]||{}).written||0,dd=k=>(data[k]||{}).decided||0,n=w('leaves')+w('permits')+w('overtime')+w('trips')+w('purchases')+w('withdrawals'),dn=dd('leaveDecisions')+dd('permitDecisions')+dd('overtimeDecisions')+dd('tripsDecisions')+dd('purchasesDecisions')+dd('withdrawalsDecisions');toast(n||dn?`${n} request${n===1?'':'s'} added or updated${dn?`, ${dn} decided in Jotform`:''}.`:'No new requests.')}
     else toast(data&&data.written?`${data.written} application${data.written===1?'':'s'} added or updated.`:'No new applications.')}
   catch(e){toast('Could not reach Jotform. Try again in a minute.',{kind:'bad'})}
   finally{el.disabled=false;el.innerHTML=t}
@@ -5782,6 +5825,8 @@ const ACT={
   'off-xlsx':(el,id,k)=>offXlsx(k),
   'view-trip':(el,id)=>viewOffice('trips',id),
   'view-purch':(el,id)=>viewOffice('purchases',id),
+  'view-wdr':(el,id)=>viewOffice('withdrawals',id),
+  'wd-release':(el,id)=>releaseWd(id),
   'view-ot':(el,id)=>viewOvertime(id),
   'view-permit':(el,id)=>viewPermit(id),
   'view-memo':(el,id)=>viewMemo(id),

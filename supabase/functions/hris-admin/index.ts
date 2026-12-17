@@ -26,17 +26,17 @@ const s = (v: unknown) => (v == null ? "" : String(v).trim());
 
 type Meta = Record<string, unknown>;
 const ROLES = ["admin", "staff", "viewer", "self"];
-const KINDS = ["leaves", "overtime", "permits", "trips", "purchases"];
+const KINDS = ["leaves", "overtime", "permits", "trips", "purchases", "withdrawals"];
 const APPROVERS = ["", "HR", "Owner"];
 const role = (m: Meta | undefined) => (ROLES.includes(s(m?.hris_role)) ? s(m?.hris_role) : "staff");
-const PARTS = ["approvals", "applicants", "employees", "leaves", "attendance", "evaluations", "comms", "da", "payroll", "trips", "purchases"];
+const PARTS = ["approvals", "applicants", "employees", "leaves", "attendance", "evaluations", "comms", "da", "payroll", "trips", "purchases", "withdrawals"];
 type Part = { view: boolean; edit: boolean; sites: string[] | null };
 // keeps only known parts; Edit implies View; Applicants, Trip Tickets and Purchase Requisitions have no site
 function cleanAccess(a: unknown): Record<string, Part> {
   const src = (a && typeof a === "object" ? a : {}) as Record<string, Record<string, unknown>>;
   return Object.fromEntries(PARTS.map((p) => {
     const x = src[p] ?? {}, edit = x.edit === true, view = edit || x.view === true;
-    const sites = ["applicants", "trips", "purchases"].includes(p) || !Array.isArray(x.sites) ? null : [...new Set((x.sites as unknown[]).map(s))].slice(0, 200);
+    const sites = ["applicants", "trips", "purchases", "withdrawals"].includes(p) || !Array.isArray(x.sites) ? null : [...new Set((x.sites as unknown[]).map(s))].slice(0, 200);
     return [p, { view, edit, sites }];
   }));
 }
