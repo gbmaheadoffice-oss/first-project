@@ -220,8 +220,14 @@ async function fetchSubs(form: string, since: string) {
     out.push(...subs);
     if (subs.length < PAGE) break;
   }
-  return out.filter((x) => x.status === "ACTIVE").sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+  // copies of requests filed in the HRIS carry the HRIS record's id in "HRIS Ref": they are never imported as new requests
+  return out.filter((x) => {
+    const ref = s(Object.values(x.answers ?? {}).find((q) => (q as Doc)?.name === "hrisRef")?.answer);
+    if (ref) copies.set(ref, x.id);
+    return x.status === "ACTIVE" && !ref;
+  }).sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
 }
+const copies = new Map<string, string>(); // HRIS record id -> submission id, as seen in this run
 // Look back 2 days from the newest stored submission (catches late edits). Full: everything.
 async function sinceFor(rpc: string, args: Record<string, string>, full: boolean) {
   if (full) return "";
@@ -532,6 +538,112 @@ async function pushDecisions(col: "leaves" | "permits" | "overtime" | "trips" | 
   return { sent: rows.length, written: await save(col, rows) };
 }
 
+// ---------- requests filed in the HRIS -> Jotform, and the HRIS status in Jotform (user, 2026-12-17) ----------
+// A request filed on My Page (source "hris") is copied to its Jotform form. Submissions made through the API send no emails
+// and normally do not start the approval workflow, so the decision is shown in the form's hidden "HRIS Status" field. "HRIS Ref" holds the
+// HRIS record's id, so the import skips the copy. Overtime filed in Jotform gets the status too: its approval step there
+// needs a signature, so it is never completed from the HRIS. Attachments stay in the HRIS.
+// jotformCopy on the record: {submissionId, formId, at, tries, status, error}
+const COPY_FROM = "2026-12-17", MAX_COPY = 10, MAX_STATUS = 20;
+type Col = "leaves" | "permits" | "overtime" | "trips" | "purchases";
+const FORM_OF: Record<Col, string> = { leaves: LEAVE_FORM, permits: PERMIT_FORM, overtime: OT_FORM, trips: TRIP_FORM, purchases: PURCHASE_FORM };
+const JF_LEAVE: Record<string, string> = { "Solo Parent": "Solo Parents Leave", "Leave Without Pay": "Leave Without Pay" };
+async function jfPost(path: string, form?: [string, string][]) {
+  const r = await fetch(`${JF}${path}`, {
+    method: form ? "POST" : "GET",
+    headers: { APIKEY: env("JOTFORM_WRITE_KEY"), ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
+    body: form ? new URLSearchParams(form) : undefined,
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || j?.responseCode !== 200) throw new Error(`${r.status} ${j?.message ?? ""}`.trim());
+  return j.content as Doc;
+}
+async function hiddenFields(form: string) {
+  const q = Object.values(await jfPost(`/form/${form}/questions`)) as Doc[];
+  const id = (n: string) => s(q.find((x) => x.name === n)?.qid);
+  if (!id("hrisStatus") || !id("hrisRef")) throw new Error("the form has no HRIS Status / HRIS Ref field");
+  return { status: id("hrisStatus"), ref: id("hrisRef") };
+}
+const phDay = (t: unknown) => { const u = Date.parse(s(t)); return u ? iso(new Date(u + 8 * 36e5)) : ""; };
+function statusText(col: Col, d: Doc) {
+  const office = col === "trips" || col === "purchases", day = phDay(d.decidedAt), n = d.source === "hris" ? (d.attachments ?? []).length : 0;
+  const hr = !!d.hrApproval || (d.jotformDecision?.steps ?? []).some((x: Doc) => x.outcome === "Approved");
+  const pay = col === "leaves" && d.pay ? (d.pay === "with" ? `With pay (${d.payDays ?? d.days} of ${d.days} day/s)` : "Without pay") : "";
+  return [
+    d.status === "Approved" || d.status === "Declined" ? `${d.status.toUpperCase()} in HRIS${day ? ` on ${day}` : ""}` : office ? "PENDING - waiting for the Owner" : hr ? "PENDING - approved by HR, waiting for the Owner" : "PENDING - waiting for HR",
+    d.status !== "Declined" && pay, d.status !== "Pending" && s(d.remarks) && `Remarks: ${s(d.remarks)}`, n && `${n} attachment/s in the HRIS`,
+  ].filter(Boolean).join(" | ").slice(0, 900);
+}
+// the form's fields, as [question id or id][part], value]
+function answersOf(col: Col, d: Doc, e: Doc, leaves: Doc[]) {
+  const f: [string, string][] = [], put = (q: string, v: unknown) => { if (s(v)) f.push([`submission${q}`, s(v)]); };
+  const day = (q: number, v: unknown) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(v)); if (m) { put(`[${q}][month]`, m[2]); put(`[${q}][day]`, m[3]); put(`[${q}][year]`, m[1]); } };
+  const person = (q: number, mid = true) => { put(`[${q}][first]`, mid ? e.firstName : [e.firstName, e.middleName].map(s).filter(Boolean).join(" ")); if (mid) { put(`[${q}][middle]`, e.middleName); put(`[${q}][suffix]`, e.suffix); } put(`[${q}][last]`, mid ? e.lastName : [e.lastName, e.suffix].map(s).filter(Boolean).join(" ")); };
+  if (col === "leaves") {
+    const part = d.type === "Half Day" || d.type === "Undertime";
+    person(15); put("[28]", e.email); put("[20]", e.empNo); day(19, e.hireDate); put("[5]", d.client); put("[8]", JF_LEAVE[d.type] ?? `${d.type} Leave`);
+    day(9, d.from); day(10, part ? d.from : nextWorkday(d.to)); put("[21]", d.days); put("[24]", d.reason);
+  } else if (col === "permits") {
+    const l = leaves.find((x) => x.id === d.leaveId);
+    put("[28]", l?.jotform?.submissionId ?? l?.jotformCopy?.submissionId); put("[26]", e.email); day(7, phDay(d.filedAt)); person(10); put("[11]", e.empNo);
+    put("[29]", d.client); put("[15]", d.leaveDays); day(17, d.leaveFrom); day(18, d.leaveTo);
+  } else if (col === "overtime") {
+    person(2, false); put("[9]", e.empNo); put("[8]", e.email); put("[3]", d.department || d.client); day(4, d.date); put("[5]", d.hours); put("[6]", d.reason);
+  } else if (col === "trips") {
+    put("[3]", e.email); day(4, d.dateFilled); day(21, d.date); const m = /^(\d{1,2}):(\d{2}) ?([AP]M)$/i.exec(s(d.time));
+    if (m) { put("[22][hourSelect]", m[1]); put("[22][minuteSelect]", m[2]); put("[22][ampm]", m[3].toUpperCase()); }
+    put("[10]", d.vehicle); put("[11]", d.plate); put("[12]", d.mileage); person(13, false); put("[14]", d.passengers); put("[17]", d.purpose); put("[18]", d.destination);
+  } else {
+    day(3, d.date); person(6, false); put("[7]", e.email);
+    (d.items ?? []).forEach((x: Doc, i: number) => [x.item, x.qty, x.unit, x.price, x.purpose].forEach((v, k) => f.push([`submission[10][${i}][${k}]`, s(v)])));
+    put("[11]", d.totalQty); put("[12]", d.total);
+  }
+  return f;
+}
+async function copyToJotform(col: Col, emps: Map<string, Doc>) {
+  if (!env("JOTFORM_WRITE_KEY")) return { skipped: "no JOTFORM_WRITE_KEY" };
+  const all = await docs(col), form = FORM_OF[col], now = Date.now(), out = { copied: 0, statuses: 0, errors: [] as string[] };
+  // sync.jotform is sent back unchanged: the upsert rewrites it on decided records
+  const keep = async (d: Doc, c: Doc) => { d.jotformCopy = c; await save(col, [{ id: d.id, sync: d.jotform ? { jotform: d.jotform } : {}, set: { jotformCopy: c } }]); };
+  const todo = all.filter((d) => {
+    const c = d.jotformCopy;
+    // a copy is tried again only after 4 minutes, so two runs at the same time do not send it twice
+    return d.source === "hris" && s(d.filedAt) >= COPY_FROM && emps.has(d.employeeId) && !c?.submissionId && (copies.has(d.id) || (c?.tries ?? 0) < 5 && now - (Date.parse(s(c?.at)) || 0) > 24e4);
+  }).slice(0, MAX_COPY);
+  const stale = () => all.filter((d) => (d.source === "hris" ? d.jotformCopy?.submissionId : col === "overtime" && d.jotform?.submissionId) && d.jotformCopy?.status !== statusText(col, d) &&
+    !((d.jotformCopy?.statusTries ?? 0) >= 3 && d.jotformCopy?.statusFor === statusText(col, d)));
+  if (!todo.length && !stale().length) return out;
+  const q = await hiddenFields(form), leaves = col === "permits" ? await docs("leaves") : [];
+  for (const d of todo) {
+    const found = copies.get(d.id); // sent on an earlier run whose result was not saved
+    if (found) { await keep(d, { submissionId: found, formId: form, at: new Date().toISOString() }); continue; }
+    const c: Doc = { formId: form, at: new Date().toISOString(), tries: (d.jotformCopy?.tries ?? 0) + 1 };
+    await keep(d, c);
+    try {
+      const status = statusText(col, d);
+      const x = await jfPost(`/form/${form}/submissions`, [...answersOf(col, d, emps.get(d.employeeId)!, leaves), [`submission[${q.status}]`, status], [`submission[${q.ref}]`, d.id]]);
+      if (!s(x?.submissionID)) throw new Error("no submission id");
+      await keep(d, { ...c, submissionId: s(x.submissionID), status });
+      out.copied++;
+    } catch (e) {
+      out.errors.push(`${d.id}: ${String((e as Error)?.message ?? e)}`);
+    }
+  }
+  for (const d of stale().slice(0, MAX_STATUS)) {
+    const status = statusText(col, d), sid = d.source === "hris" ? d.jotformCopy.submissionId : d.jotform.submissionId, c: Doc = { ...(d.jotformCopy ?? {}), submissionId: sid, formId: form };
+    try {
+      await jfPost(`/submission/${sid}`, [[`submission[${q.status}]`, status]]);
+      delete c.statusTries; delete c.statusFor;
+      await keep(d, { ...c, status });
+      out.statuses++;
+    } catch (e) {
+      out.errors.push(`${d.id}: ${String((e as Error)?.message ?? e)}`);
+      await keep(d, { ...c, statusFor: status, statusTries: (c.statusFor === status ? c.statusTries ?? 0 : 0) + 1 });
+    }
+  }
+  return out;
+}
+
 // ---------- trip tickets and purchase requisitions (user, 2026-12-15) ----------
 // Approved by the Owner only (gladness311), in the HRIS or in Jotform. Completing the Approval step makes Jotform send its own
 // email to the address on the form (the driver / the requestor), so the HRIS sends none. An approved trip ticket's workflow
@@ -612,6 +724,7 @@ Deno.serve(async (req) => {
   // only: "applicants" or "requests" (leaves, permits and overtime); left out = everything
   const only = s(body?.only);
   copied = 0;
+  copies.clear();
   const out: Record<string, unknown> = { ok: true, mode: full ? "full" : "incremental" };
   try {
     if (only !== "requests") out.applicants = await syncApplicants(full);
@@ -636,6 +749,13 @@ Deno.serve(async (req) => {
           out[`${col}Push`] = await pushDecisions(col);
         } catch (e) {
           out[`${col}Error`] = String((e as Error)?.message ?? e);
+        }
+      }
+      for (const col of ["leaves", "permits", "overtime", "trips", "purchases"] as const) {
+        try {
+          out[`${col}Copy`] = await copyToJotform(col, byId);
+        } catch (e) {
+          out[`${col}CopyError`] = String((e as Error)?.message ?? e);
         }
       }
     }
