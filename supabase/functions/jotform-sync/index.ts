@@ -449,7 +449,12 @@ async function syncDecisions(col: "leaves" | "permits" | "overtime", emps: Map<s
     const o: Doc = { status, jotformDecision, decidedAt: last, decidedBy: "", decidedVia: "jotform" };
     const day = iso(new Date(new Date(last).getTime() + 8 * 36e5));
     const emp = emps.get(d.employeeId);
-    if (col === "leaves" && status === "Approved" && emp && creditPool(emp, d.type)) {
+    // HR's With pay / Without pay choice in the HRIS (d.pay, d.payDays) decides; without one the credits do
+    if (col === "leaves" && status === "Approved" && emp && d.pay) {
+      const paid = d.pay === "with" ? Math.min(d.days || 0, d.payDays ?? d.days ?? 0) : 0;
+      if (creditPool(emp, d.type)) o.creditDays = r4(Math.min(paid, creditAvailable(emp, leaves, d.type, d.from, day)));
+      o.unpaidDays = r4((d.days || 0) - paid);
+    } else if (col === "leaves" && status === "Approved" && emp && creditPool(emp, d.type)) {
       o.creditDays = r4(Math.min(d.days || 0, creditAvailable(emp, leaves, d.type, d.from, day)));
       o.unpaidDays = r4((d.days || 0) - o.creditDays);
     }

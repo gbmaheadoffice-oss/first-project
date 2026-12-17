@@ -1337,7 +1337,7 @@ VIEWS.leaves=function(){
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-leave-q','leave.q',f.q,'Search employee, leave type, site, reason')}</div>`;
   if(!list.length)h+=emptyBlock(f.tab==='Pending'?'No pending requests':'No leave records here',f.tab==='Pending'?'Leave requests filed by employees appear here for your approval.':'Try another tab or search.');
   else h+=`<div class="tw"><table class="tbl" style="min-width:1080px"><thead><tr><th>Employee</th><th>Site Location</th><th>Leave</th><th>Dates</th><th class="r">Days</th><th>Attachment</th><th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
-    ${list.map(l=>{const e=EMP[l.employeeId];return`<tr class="click" data-act="view-leave" data-id="${l.id}" tabindex="0"><td><button class="link" style="padding:0;color:var(--ink);text-align:left" data-act="open-emp" data-id="${l.employeeId}"><span class="nm">${esc(reqName(l))}</span></button>${sampleChip(l)}${reqChips(l)}<div class="sub">Filed ${fmtDT(l.filedAt)}</div></td><td>${siteCell(l)}</td><td style="max-width:240px"><div class="nm">${esc(l.type)}</div><div class="sub" style="overflow-wrap:anywhere">${esc((l.reason||'').length>70?l.reason.slice(0,70)+'…':(l.reason||''))}</div></td><td class="num" style="white-space:nowrap">${fmtS(l.from)} – ${fmt(l.to)}</td><td class="r num">${l.days}${usesCredits(l)?(()=>{const sh=POOL_SHORT[creditPool(EMP[l.employeeId],l.type)];if(l.status==='Approved'&&l.creditDays!=null)return`<div class="sub">${sh} −${f2(l.creditDays)}${l.unpaidDays?` · ${l.unpaidDays} unpaid`:''}</div>`;if(l.status!=='Pending')return'';const s=leaveCredit(l);return`<div class="sub ${s&&s.eligible&&s.available>=l.days?'':'lowc'}">${s&&s.eligible?`${f2(s.available)} ${sh} left`:`No ${sh} yet`}</div>`})():''}</td><td>${attCell(l)}</td><td>${statusChip(l.status)}${l.decidedAt?`<div class="sub">by ${byName(l)} · ${fmtTs(l.decidedAt)}</div>`:''}${l.status==='Approved'?`<div style="margin-top:4px">${ptwChip(l)}</div>`:''}</td>
+    ${list.map(l=>{const e=EMP[l.employeeId];return`<tr class="click" data-act="view-leave" data-id="${l.id}" tabindex="0"><td><button class="link" style="padding:0;color:var(--ink);text-align:left" data-act="open-emp" data-id="${l.employeeId}"><span class="nm">${esc(reqName(l))}</span></button>${sampleChip(l)}${reqChips(l)}<div class="sub">Filed ${fmtDT(l.filedAt)}</div></td><td>${siteCell(l)}</td><td style="max-width:240px"><div class="nm">${esc(l.type)}</div>${payChip(l)}<div class="sub" style="overflow-wrap:anywhere">${esc((l.reason||'').length>70?l.reason.slice(0,70)+'…':(l.reason||''))}</div></td><td class="num" style="white-space:nowrap">${fmtS(l.from)} – ${fmt(l.to)}</td><td class="r num">${l.days}${usesCredits(l)?(()=>{const sh=POOL_SHORT[creditPool(EMP[l.employeeId],l.type)];if(l.status==='Approved'&&l.creditDays!=null)return`<div class="sub">${sh} −${f2(l.creditDays)}${l.unpaidDays?` · ${l.unpaidDays} unpaid`:''}</div>`;if(l.status!=='Pending')return'';const s=leaveCredit(l);return`<div class="sub ${s&&s.eligible&&s.available>=l.days?'':'lowc'}">${s&&s.eligible?`${f2(s.available)} ${sh} left`:`No ${sh} yet`}</div>`})():''}</td><td>${attCell(l)}</td><td>${statusChip(l.status)}${l.decidedAt?`<div class="sub">by ${byName(l)} · ${fmtTs(l.decidedAt)}</div>`:''}${l.status==='Approved'?`<div style="margin-top:4px">${ptwChip(l)}</div>`:''}</td>
       <td><div class="acts" data-write>${l.status==='Pending'?`<button class="btn sm ok" data-act="decide" data-id="${l.id}" data-k="leaves:Approved">Approve</button><button class="btn sm bad-ghost" data-act="decide" data-id="${l.id}" data-k="leaves:Declined">Decline</button>`:''}</div></td></tr>`}).join('')}
   </tbody></table></div>`;
   return h+'</section>';
@@ -2443,7 +2443,7 @@ async function tkXlsx(){
    Basic pay counts 8 hours for each day worked; late, undertime and overbreak (in regular hours) are deducted at that day's
    rate. Overbreak counts as late: on a day with OT, late and overbreak come off the regular OT first, the rest off the regular hours. Breaks, late and overbreak never cut the
    ND / NDOT hours. Days with a missing log are not paid until fixed in Time Keep.
-   Paid leave = approved leave days taken from SIL / leave credits. Holidays = PH_HOLIDAYS (proclamations) + holiday memos.
+   Paid leave = approved leave HR marked With pay; with no choice, the days taken from SIL / leave credits. Holidays = PH_HOLIDAYS (proclamations) + holiday memos.
    Pag-IBIG: flat ₱200 every cut-off. PhilHealth: 2.5% of the month's gross (employer pays another 2.5%): fixed ₱250 in the 1st cut-off, the rest in the cut-off paid on the 30th. SSS (employee share, current table: Circ. 2024-006, in force since Jan 2025, still for 2026) on the
    gross pay: the 1st cut-off deducts the share for its own gross, the
    cut-off paid on the 30th deducts the share for the month's gross (1st + 2nd cut-off) less what the 1st deducted; withholding tax from the BIR table of the cut-off (semi-monthly / weekly / monthly) on
@@ -2474,8 +2474,9 @@ function prHolidays(){
   return m;
 }
 const prMult=(hol,rest)=>hol==='rh'?(rest?2.6:2):hol==='sh'?(rest?1.5:1.3):rest?1.3:1;
-// part of one leave day that is paid: the days taken from leave credits (SIL, VL, SL, …) over the days of the leave
-const prLeavePaid=l=>usesCredits(l)?Math.min(1,creditUsed(l)/Math.max(1,l.days||0)):0;
+// part of one leave day that is paid. HR's choice on the leave (With pay / Without pay) decides; a leave without a choice is
+// paid by the days taken from leave credits (SIL, VL, SL, …) over the days of the leave
+const prLeavePaid=l=>l.pay?(l.pay==='with'?Math.min(1,(l.payDays==null?l.days||0:l.payDays)/Math.max(1,l.days||0)):0):usesCredits(l)?Math.min(1,creditUsed(l)/Math.max(1,l.days||0)):0;
 // SSS contribution schedule (Circular 2024-006, from Jan 2025, still the latest in 2026): 15% of the monthly salary credit,
 // employee 5%. MSC ₱5,000 (below ₱5,250) to ₱35,000 (₱34,750 and up), steps of ₱500 → employee ₱250 – ₱1,750 a month.
 const prMSC=ms=>ms<5250?5000:ms>=34750?35000:5000+Math.floor((ms-4750)/500)*500;
@@ -2654,7 +2655,7 @@ VIEWS.payrun=function(){
       <li>Rest day / Sunday work 130%. Special non-working holiday 130% (150% on a rest day). Regular holiday 200% (260% on a rest day).</li>
       <li>Regular holiday not worked: 100% when present or on paid leave on the workday before. Special holiday not worked: no work, no pay.</li>
       <li>OT 125% of the hourly rate (130% of the day rate on a rest day or holiday), in the 30-minute blocks from Time Keep. ND +10% (10 PM – 6 AM). NDOT +10% of the OT rate.</li>
-      <li>Paid leave = approved leave taken from SIL / leave credits. Days with a <b>missing log</b> are not paid until fixed in Time Keep.</li>
+      <li>Paid leave = approved leave that HR marked <b>With pay</b>. Where HR made no choice, the days covered by SIL / leave credits. Days with a <b>missing log</b> are not paid until fixed in Time Keep.</li>
       <li>Pag-IBIG: ₱200 every cut-off. HMO: ₱298 a month, ₱149 each cut-off. PhilHealth: 5% of the month's gross pay, 2.5% from the employee and 2.5% from the employer (shown in the Excel register). The employee pays a fixed ₱250 in the 1st cut-off and the rest in the cut-off paid on the 30th. SSS: employee share from the latest SSS table (Circular 2024-006, in force since January 2025 and still for 2026: 5% of the MSC, ₱250 – ₱1,750 a month) on the month's actual gross pay. The 1st cut-off deducts the share for its own gross; the cut-off paid on the 30th deducts the share for the month's gross (both cut-offs) less what the 1st deducted. Withholding tax: BIR ${PR_KIND[sp.kind==='weekly'?'weekly':'semi']} table.</li>
       <li><b>Head Office</b> (own time keep rules): daily rate ₱645 for everyone for now. No grace period. 9-hour duty = 1-hour break, 8-hour duty = 30-minute break; more than that is overbreak. OT only on days with an <b>overtime request</b> in the HRIS that is pending or approved (not declined), from the actual time out, in whole 30-minute blocks.</li>
       <li>Holidays: the national regular holidays and special non-working days proclaimed for the year, plus any holiday memo (Company Communications). The 201 allowance is not included.</li></ul></details></section>`;
@@ -2826,15 +2827,16 @@ VIEWS.leavereport=function(){
     ${searchBox('f-lrep-q','lrep.q',f.q,'Search employee, ID no., site, reason, permit no.')}</div>`;
   if(!rows.length)h+=emptyBlock('No leaves here','No approved leaves match this period and filter. Try another period or tab.');
   else h+=`<div class="tw" style="margin-top:6px"><table class="tbl" style="min-width:1260px"><thead><tr><th>Employee</th><th>Site Location</th><th>Leave</th><th>Reason</th><th>Dates</th><th class="r">Days</th><th>Due Back</th><th>Permit to Work</th><th>Permit Filed</th></tr></thead><tbody>
-    ${rows.map(r=>{const{l,p}=r;const e=EMP[l.employeeId];return`<tr class="click" data-act="view-leave" data-id="${l.id}" tabindex="0"><td><span class="nm">${esc(reqName(l))}</span>${reqChips(l)}${e&&e.empNo?`<div class="sub">${esc(e.empNo)}</div>`:''}</td><td>${siteCell(l)}</td><td><div class="nm">${esc(l.type)}</div></td><td style="min-width:200px;max-width:280px;overflow-wrap:anywhere">${l.reason?esc(l.reason):'<span class="sub">No reason given</span>'}</td><td class="num" style="white-space:nowrap">${fmtS(l.from)} – ${fmt(l.to)}</td><td class="r num">${l.days}</td><td class="num" style="white-space:nowrap">${fmt(r.back)}</td>
+    ${rows.map(r=>{const{l,p}=r;const e=EMP[l.employeeId];return`<tr class="click" data-act="view-leave" data-id="${l.id}" tabindex="0"><td><span class="nm">${esc(reqName(l))}</span>${reqChips(l)}${e&&e.empNo?`<div class="sub">${esc(e.empNo)}</div>`:''}</td><td>${siteCell(l)}</td><td><div class="nm">${esc(l.type)}</div>${payChip(l)}</td><td style="min-width:200px;max-width:280px;overflow-wrap:anywhere">${l.reason?esc(l.reason):'<span class="sub">No reason given</span>'}</td><td class="num" style="white-space:nowrap">${fmtS(l.from)} – ${fmt(l.to)}</td><td class="r num">${l.days}</td><td class="num" style="white-space:nowrap">${fmt(r.back)}</td>
       <td>${lrepChip(r)}${p?`<div class="sub"><button type="button" class="link" data-act="view-permit" data-id="${p.id}" style="padding:0">${esc(p.no)}</button>${p.returnDate?` · return ${fmtS(p.returnDate)}`:''}</div>`:''}</td>
       <td class="num" style="white-space:nowrap">${p?`${fmtDT(p.filedAt)}${r.late?`<div class="sub lowc">Filed after due back</div>`:''}`:'<span class="sub">—</span>'}</td></tr>`}).join('')}
   </tbody></table></div>`;
   return h+'</section>';
 };
 const lrepTitle=()=>`Leave Summary Report · ${fmt(UI.lrep.from)} – ${fmt(UI.lrep.to)}${UI.lrep.client?' · '+UI.lrep.client:''}${UI.lrep.type?' · '+UI.lrep.type:''}${UI.lrep.tab!=='All'?' · '+UI.lrep.tab:''}`;
-const LREP_COLS=['ID Number','Name','Client Company','Site Location','Leave Type','Reason','From','To','Days','Due Back','Permit to Work','Permit No.','Permit Return Date','Permit Filed On','Filed After Due Back'];
-const lrepLine=r=>{const{l,p}=r;const e=EMP[l.employeeId]||{};return[e.empNo||'',reqName(l),siteClient(l),siteLoc(l),l.type,l.reason||'',l.from,l.to,l.days,r.back,r.k,p?p.no||'':'',p?p.returnDate||'':'',r.filed||'',r.late?'Yes':'']};
+const LREP_COLS=['ID Number','Name','Client Company','Site Location','Leave Type','Reason','From','To','Days','Leave Pay','Days With Pay','Due Back','Permit to Work','Permit No.','Permit Return Date','Permit Filed On','Filed After Due Back'];
+const leavePaidDays=l=>r2(l.pay?(l.pay==='with'?l.payDays:0):usesCredits(l)?creditUsed(l):0);
+const lrepLine=r=>{const{l,p}=r;const e=EMP[l.employeeId]||{};return[e.empNo||'',reqName(l),siteClient(l),siteLoc(l),l.type,l.reason||'',l.from,l.to,l.days,leavePaidDays(l)>0?'With pay':'Without pay',leavePaidDays(l),r.back,r.k,p?p.no||'':'',p?p.returnDate||'':'',r.filed||'',r.late?'Yes':'']};
 const lrepList=()=>lrepRows().filter(r=>UI.lrep.tab==='All'||r.k===UI.lrep.tab);
 function lrepCopy(){
   const rows=lrepList();const txt=[lrepTitle(),LREP_COLS.join('\t')].concat(rows.map(r=>lrepLine(r).map(v=>String(v).replace(/\s+/g,' ')).join('\t'))).join('\n');
@@ -2846,7 +2848,7 @@ async function lrepXlsx(){
   if(!dl){toast('Excel export is not available in this view. Use Copy list instead.',{kind:'bad'});return}
   let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
   const aoa=xlInfo('LEAVE SUMMARY REPORT',[['CLIENT:',UI.lrep.client||'All client companies'],['COVERED PERIOD:',`${fmt(UI.lrep.from)} – ${fmt(UI.lrep.to)}`],['LEAVE TYPE:',UI.lrep.type],['SHOWING:',UI.lrep.tab!=='All'?UI.lrep.tab:'']]).concat([LREP_COLS],rows.map(lrepLine));
-  const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[12,28,30,24,14,40,12,12,7,12,18,16,16,16,12].map(w=>({wch:w}));
+  const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[12,28,30,24,14,40,12,12,7,13,10,12,18,16,16,16,12].map(w=>({wch:w}));
   ws['!autofilter']={ref:X.utils.encode_range({s:{r:aoa.length-rows.length-1,c:0},e:{r:aoa.length-1,c:LREP_COLS.length-1}})};
   const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Leave Summary');
   wb.Props={Title:'Leave Summary Report',Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
@@ -4576,12 +4578,63 @@ function silCard(e){
 }
 function creditPanel(l){
   const e=EMP[l.employeeId];const pool=creditPool(e,l.type);
+  if(l.pay&&l.status==='Pending')return`<div class="silline">${ic('info')}<span>HR’s choice: ${splitText(leaveSplit(l,l.pay,l.payDays))}</span></div>`;
+  if(l.pay&&l.status==='Approved')return`<div class="silline">${ic('check')}<span><b>${payWord(l.pay)}</b>.${pool?` Deducted <b>${f2(l.creditDays||0)}</b> from ${POOL_LABEL[pool]} credits.`:''}${l.pay==='with'?` ${daysTxt(l.payDays)} paid${l.unpaidDays?`, <b>${daysTxt(l.unpaidDays)}</b> without pay`:''}.`:''}</span></div>`;
+  if(!pool&&hrStep(l))return`<div class="silline warn">${ic('alert')}<span>HR has not set this leave to with pay or without pay. ${esc(l.type)} leave uses no leave credits, so it stays <b>without pay</b> until HR sets it.</span></div>`;
   if(!pool)return`<p class="help" style="margin:0;color:var(--muted)">${esc(l.type)} leave does not use leave credits.</p>`;
   const s=leaveCredit(l);if(!s)return'';const lb=POOL_LABEL[pool];
   if(l.status==='Approved')return`<div class="silline">${ic('check')}<span>Deducted <b>${f2(l.creditDays!=null?l.creditDays:l.days)}</b> from ${lb} credits${l.unpaidDays?` · <b>${l.unpaidDays}</b> day${l.unpaidDays===1?'':'s'} without pay`:''}.</span></div>`;
   if(l.status!=='Pending')return'';
   const avail=s.eligible?Math.max(0,s.available):0;const fromCredits=r4(Math.min(l.days,avail));const unpaid=r4(l.days-fromCredits);
   return`<div class="silline ${unpaid>0?'warn':''}">${ic(unpaid>0?'alert':'info')}<span>${s.eligible?`Available ${lb} credits: <b>${f2(s.available)}</b>. `:`${notEligibleText(s,e)}. `}If approved: <b>${f2(fromCredits)}</b> deducted from credits${unpaid>0?`, <b>${f2(unpaid)}</b> day${unpaid===1?'':'s'} without pay`:''}${s.eligible?`, leaving <b>${f2(Math.max(0,s.available)-fromCredits)}</b>`:''}.</span></div>`;
+}
+/* With pay / Without pay (user, 2026-12-17): HR chooses when approving a leave (l.pay 'with'|'without', l.payDays = days paid).
+   The Owner's approval takes the paid days from the credits, as far as the credits go. A leave HR approved in Jotform has no
+   choice: the credits decide as before, and HR can set it from the leave (Set pay). */
+const payWord=v=>v==='with'?'With pay':'Without pay';
+const daysTxt=n=>`${+r2(n)} day${+r2(n)===1?'':'s'}`;
+function leaveSplit(l,pay,payDays){
+  const days=+l.days||0,pool=creditPool(EMP[l.employeeId],l.type),s=pool?leaveCredit(l):null;let avail=s&&s.eligible?Math.max(0,s.available):0;
+  if(pool&&l.status==='Approved'){ // correcting an approved leave: its own days go back to the credits first
+    const own=creditUsed(l),inNow=s&&s.eligible&&(pool==='sil'?l.from>=s.anniv&&l.from<s.next:+l.from.slice(0,4)===s.year);
+    avail=inNow?Math.max(0,r4(s.available+own)):own}
+  const paid=pay==='without'?0:Math.min(days,payDays==null?days:payDays);
+  return{pool,avail,paid,credit:pool?r4(Math.min(paid,avail)):0,unpaid:r4(days-paid)};
+}
+function applyPay(o,l,pay,payDays){const x=leaveSplit(l,pay,payDays);o.pay=pay;o.payDays=x.paid;if(o.status==='Approved'){if(x.pool)o.creditDays=x.credit;else delete o.creditDays;o.unpaidDays=x.unpaid}return x}
+function splitText(x){
+  if(!x.paid)return`<b>Without pay</b>: ${daysTxt(x.unpaid)} not paid${x.pool?', no leave credits deducted':''}.`;
+  const lb=x.pool?POOL_LABEL[x.pool]:'',no=r4(x.paid-x.credit);
+  return`<b>With pay</b>: ${daysTxt(x.paid)} paid. ${x.pool?`<b>${f2(x.credit)}</b> deducted from ${lb} credits (${f2(x.avail)} available).${no>0?` <b>${daysTxt(no)}</b> paid by the company without credits.`:''}`:'This leave type does not use leave credits.'}${x.unpaid>0?` <b>${daysTxt(x.unpaid)}</b> without pay.`:''}`;
+}
+const payChip=l=>l.pay&&l.status!=='Declined'?`<span class="chip ${l.pay==='with'?'ok':'warn'}">${payWord(l.pay)}${l.pay==='with'&&l.payDays<l.days?` · ${+r2(l.payDays)} of ${l.days} days`:''}</span>`:'';
+const canSetPay=l=>myStep()==='HR'&&canDecide('leaves')&&!!EMP[l.employeeId]&&(l.status==='Approved'||!!hrStep(l));
+function payFields(l){
+  const x=leaveSplit(l,'with'),def=l.pay==='with'?l.payDays:x.pool&&x.avail>0?Math.min(l.days,r2(x.avail)):l.days,cur=l.pay||(l.type==='Leave Without Pay'?'without':'');
+  return`<fieldset id="lp-set"><legend>Leave pay <span class="req" aria-hidden="true">*</span></legend>
+    <label class="ck"><input type="radio" name="pay" value="with" id="lp-with" ${cur==='with'?'checked':''}>With pay</label>
+    <label class="ck"><input type="radio" name="pay" value="without" id="lp-without" ${cur==='without'?'checked':''}>Without pay</label>
+    <div id="lp-days">${field({id:'lp-n',name:'payDays',label:`Days with pay (of ${l.days})`,type:'number',value:def,attrs:`min="0" max="${l.days}" step="any" style="max-width:160px"`})}</div>
+    <p class="help" id="lp-note" aria-live="polite" style="margin:8px 0 0"></p></fieldset>`;
+}
+function payWire(f,l){
+  const up=()=>{const v=(f.querySelector('[name=pay]:checked')||{}).value,n=parseFloat(f.querySelector('#lp-n').value);f.querySelector('#lp-days').hidden=v!=='with';
+    f.querySelector('#lp-note').innerHTML=!v?'Choose if this leave is with pay or without pay.':v==='with'&&!(n>0&&n<=l.days)?`Enter the days with pay, up to ${l.days}.`:splitText(leaveSplit(l,v,n))+(v==='with'&&['Half Day','Undertime'].includes(l.type)?' Payroll pays it only when the day has no time logs; on a day with logs, the hours worked are paid.':'')};
+  f.querySelectorAll('[name=pay]').forEach(b=>b.addEventListener('change',up));f.querySelector('#lp-n').addEventListener('input',up);up();
+}
+function payRead(fd,f,l){
+  f.querySelectorAll('.ferr').forEach(e=>e.remove());const v=fd.get('pay'),n=parseFloat(fd.get('payDays'));
+  if(!v){setErr(f.querySelector('#lp-with'),'Choose With pay or Without pay.');return null}
+  if(v==='with'&&!(n>0&&n<=l.days)){setErr(f.querySelector('#lp-n'),`Enter more than 0 and up to ${l.days}.`);return null}
+  return{pay:v,payDays:v==='with'?n:0};
+}
+function setPay(id){
+  const l=S.leaves.find(x=>x.id===id);if(!l||!canSetPay(l))return;
+  openModal({title:'Leave pay',submitLabel:'Save',
+    body:`<dl class="summary"><dt>Employee</dt><dd>${esc(reqName(l))}</dd><dt>Leave</dt><dd>${esc(l.type)}</dd><dt>Dates</dt><dd>${fmt(l.from)} – ${fmt(l.to)} (${daysTxt(l.days)})</dd></dl>${payFields(l)}${l.status==='Approved'?`<div class="silline">${ic('info')}<span>This leave is already approved. Saving updates the leave credits and Payroll. Check the payslip if that cut-off was already paid.</span></div>`:''}`,
+    onOpen:f=>payWire(f,l),
+    onSubmit:async(fd,f)=>{const rec=S.leaves.find(x=>x.id===id),p=payRead(fd,f,rec);if(!p)return false;const prev=clone(rec),o=clone(rec);applyPay(o,rec,p.pay,p.payDays);o.paySetBy=MEID;o.paySetAt=new Date().toISOString();
+      await save('leaves',o);toast(`Leave set to ${payWord(p.pay).toLowerCase()}.`,{undo:()=>save('leaves',prev)})}});
 }
 function decide(id,k){
   const[col,status]=k.split(':');const rec=S[col].find(x=>x.id===id);if(!rec)return;
@@ -4600,18 +4653,21 @@ function decide(id,k){
   if(!dec&&!first&&!hr)return toast(`HR (hrd02.goldenbear@gmail.com) has to approve this ${what} first. You can approve it after that.`,{kind:'bad'});
   const isPtwIssue=col==='permits'&&!dec&&!first;
   const stepNote=`<div class="silline">${ic('info')}<span>${dec?`You are declining as <b>${step}</b>. This is final.`:first?`You are approving as <b>HR</b> (first approval). It stays pending until the <b>Owner</b> also approves.`:`You are approving as the <b>Owner</b> (final approval). HR approved it${hr.via==='Jotform'?' in Jotform':''} on ${fmtTs(hr.at)}.`}</span></div>`+(hr&&hr.remarks?`<div class="silline">${ic('info')}<span><b>HR remarks:</b> <span style="white-space:pre-wrap">${esc(hr.remarks)}</span></span></div>`:'');
-  openModal({title:isPtwIssue?'Issue Permit to Work':`${dec?'Decline':'Approve'} ${what}${first?' (HR)':''}`,body:sum+(col==='leaves'&&!dec?creditPanel(rec):'')+stepNote+field({id:'dc-rem',name:'remarks',label:dec?'Reason for declining':'Remarks (optional)',type:'textarea',req:dec,attrs:'style="min-height:80px"',help:dec?'The employee sees this reason.':''}),
-    submitLabel:dec?'Decline':isPtwIssue?'Issue permit':first?'Approve as HR':'Approve',submitClass:dec?'bad':'ok',
-    onSubmit:async fd=>{
+  openModal({title:isPtwIssue?'Issue Permit to Work':`${dec?'Decline':'Approve'} ${what}${first?' (HR)':''}`,body:sum+(col==='leaves'&&!dec?(first?payFields(rec):creditPanel(rec)):'')+stepNote+field({id:'dc-rem',name:'remarks',label:dec?'Reason for declining':'Remarks (optional)',type:'textarea',req:dec,attrs:'style="min-height:80px"',help:dec?'The employee sees this reason.':''}),
+    submitLabel:dec?'Decline':isPtwIssue?'Issue permit':first?'Approve as HR':'Approve',submitClass:dec?'bad':'ok',onOpen:f=>{if(col==='leaves'&&first)payWire(f,rec)},
+    onSubmit:async(fd,f)=>{
       const prev=clone(rec),rem=String(fd.get('remarks')||'').trim(),now=new Date().toISOString();
       if(first){
-        await save(col,{...clone(rec),hrApproval:{by:MEID,name:'HR',email:ME.email||'',at:now,remarks:rem}});
-        return void toast('Approved by HR. It now waits for the Owner’s approval.',{undo:()=>save(col,prev)});
+        const h={...clone(rec),hrApproval:{by:MEID,name:'HR',email:ME.email||'',at:now,remarks:rem}};let pt='';
+        if(col==='leaves'){const p=payRead(fd,f,rec);if(!p)return false;applyPay(h,rec,p.pay,p.payDays);pt=` (${payWord(p.pay).toLowerCase()})`}
+        await save(col,h);
+        return void toast(`Approved by HR${pt}. It now waits for the Owner’s approval.`,{undo:()=>save(col,prev)});
       }
       const o={...clone(rec),status,remarks:rem,decidedAt:now,decidedBy:MEID,decidedName:step};
       let extra='';
-      if(col==='leaves'&&status==='Approved'&&usesCredits(rec)){const s=leaveCredit(rec);const avail=s&&s.eligible?Math.max(0,s.available):0;o.creditDays=r4(Math.min(rec.days,avail));o.unpaidDays=r4(rec.days-o.creditDays);extra=` ${f2(o.creditDays)} deducted from ${POOL_LABEL[creditPool(EMP[rec.employeeId],rec.type)]} credits${o.unpaidDays?`, ${o.unpaidDays} without pay`:''}.`}
-      if(status==='Declined'){delete o.creditDays;delete o.unpaidDays}
+      if(col==='leaves'&&status==='Approved'&&rec.pay){const x=applyPay(o,rec,rec.pay,rec.payDays);extra=` ${payWord(rec.pay)}.${x.credit?` ${f2(x.credit)} deducted from ${POOL_LABEL[x.pool]} credits.`:''}${x.paid&&x.unpaid?` ${daysTxt(x.unpaid)} without pay.`:''}`}
+      else if(col==='leaves'&&status==='Approved'&&usesCredits(rec)){const s=leaveCredit(rec);const avail=s&&s.eligible?Math.max(0,s.available):0;o.creditDays=r4(Math.min(rec.days,avail));o.unpaidDays=r4(rec.days-o.creditDays);extra=` ${f2(o.creditDays)} deducted from ${POOL_LABEL[creditPool(EMP[rec.employeeId],rec.type)]} credits${o.unpaidDays?`, ${o.unpaidDays} without pay`:''}.`}
+      if(status==='Declined'){delete o.creditDays;delete o.unpaidDays;delete o.pay;delete o.payDays}
       if(col==='permits'&&status==='Approved')o.issuedOn=today();
       await save(col,o);
       toast(`${col==='leaves'?'Leave request':col==='overtime'?'Overtime request':rec.no} ${col==='permits'&&status==='Approved'?'issued':status.toLowerCase()}.${extra}`,{undo:()=>save(col,prev)});
@@ -4681,17 +4737,17 @@ function viewLeave(id){
   const l=S.leaves.find(x=>x.id===id);if(!l)return;const e=EMP[l.employeeId];
   const acts=l.status==='Pending'&&!canDecide('leaves')?'':l.status==='Pending'?`<button type="button" class="btn bad-ghost" data-write id="vl-dec">Decline</button><button type="button" class="btn ok" data-write id="vl-app">Approve</button>`:'';
   openModal({title:`${esc(l.type)} Leave · ${esc(reqName(l))}`,wide:1,
-    body:`<div style="display:flex;gap:8px;flex-wrap:wrap">${statusChip(l.status)}${sampleChip(l)}${reqChips(l)}</div>
+    body:`<div style="display:flex;gap:8px;flex-wrap:wrap">${statusChip(l.status)}${payChip(l)}${sampleChip(l)}${reqChips(l)}</div>
     <dl class="kv"><div><dt>Employee</dt><dd>${esc(reqName(l))}${e?` · ${esc(e.empNo)}`:''}</dd></div><div><dt>Position</dt><dd>${esc(e?e.position:'—')}</dd></div>${siteKv(l)}
     <div><dt>Leave type</dt><dd>${esc(l.type)}</dd></div><div><dt>Dates</dt><dd>${fmt(l.from)} – ${fmt(l.to)} · ${l.days} day${l.days===1?'':'s'}</dd></div>
     <div><dt>Filed on</dt><dd>${fmtDT(l.filedAt)}</dd></div><div><dt>Status</dt><dd>${esc(l.status)}${l.decidedAt?` by ${decider(l)} · ${fmtTs(l.decidedAt)}`:''}</dd></div>
     <div style="grid-column:1/-1"><dt>Reason</dt><dd style="white-space:pre-wrap">${esc(l.reason||'—')}</dd></div>
     ${l.remarks?`<div style="grid-column:1/-1"><dt>HR remarks</dt><dd style="white-space:pre-wrap">${esc(l.remarks)}</dd></div>`:''}</dl>
-    <section class="sect"><h4>Leave credits</h4>${creditPanel(l)}</section>
+    <section class="sect"><h4>Leave pay and credits</h4>${creditPanel(l)}${canSetPay(l)?`<button type="button" class="btn ghost sm" style="margin-top:8px" data-write id="vl-pay">${ic('edit')}${l.pay?'Change pay':'Set with pay / without pay'}</button>`:''}</section>
     ${l.status==='Approved'?`<section class="sect"><h4>Permit to Work</h4>${(()=>{const p=permitFor(l);return p?`<div class="silline ${p.status==='Approved'?'':'warn'}">${ic(p.status==='Approved'?'check':'clock')}<span>${p.status==='Approved'?`Permit <b>${esc(p.no)}</b> issued. Cleared to return on <b>${fmt(p.returnDate)}</b>.`:p.status==='Pending'?`Permit <b>${esc(p.no)}</b> requested for return on ${fmt(p.returnDate)}, waiting for HR.`:`Permit ${esc(p.no)} was declined. The employee must request again.`} <button type="button" class="link" data-act="view-permit" data-id="${p.id}" style="padding:0 4px">Open permit</button></span></div>`:`<div class="silline warn">${ic('hat')}<span>No Permit to Work yet. The employee must secure one before returning to work on ${fmt(nextWorkday(l.to))}.</span></div>`})()}</section>`:''}
     ${jfSection('leaves',l)}<section class="sect"><h4>Attachments from employee</h4>${attList('leaves',l)}</section>`,
     foot:`<button type="button" class="btn ghost left" data-close>Close</button>${acts}`,
-    onOpen:f=>{const b=(s,fn)=>{const el=f.querySelector(s);if(el)el.onclick=fn};b('#vl-app',()=>decide(id,'leaves:Approved'));b('#vl-dec',()=>decide(id,'leaves:Declined'));b('#jf-link-btn',()=>linkReq('leaves',id,f.querySelector('#jf-link').value))}});
+    onOpen:f=>{const b=(s,fn)=>{const el=f.querySelector(s);if(el)el.onclick=fn};b('#vl-app',()=>decide(id,'leaves:Approved'));b('#vl-dec',()=>decide(id,'leaves:Declined'));b('#vl-pay',()=>setPay(id));b('#jf-link-btn',()=>linkReq('leaves',id,f.querySelector('#jf-link').value))}});
   resolveNames();
 }
 function viewAtt(ref,fid){
