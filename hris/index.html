@@ -910,6 +910,7 @@ function evalQueue(days){
 
 /* ---------------- routing ---------------- */
 const ROUTES={
+  me:{t:'My Page',nav:'My Page',icon:'users'},
   dashboard:{t:'Head Office Dashboard',nav:'Dashboard',icon:'home'},
   approvals:{t:'Approvals',nav:'Approvals',icon:'check'},
   applicants:{t:'Applicants',nav:'Applicants',icon:'clip'},
@@ -972,11 +973,12 @@ function renderNav(){
   const tot=c.leaves+c.permits+c.overtime+c.evals+c.memos+c.grievances+c.trips+c.purchases;
   const link=(r,n)=>!canView(PART_OF[r])?'':`<a href="#${r}" data-act="nav" data-id="${r}" ${route===r?'aria-current="page"':''}>${ic(ROUTES[r].icon)}<span>${ROUTES[r].nav}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`;
   const glink=(g,n)=>{const G=NAV_GROUPS[g],r=lastOf[g];if(!canView(PART_OF[r]))return'';return`<a href="#${r}" data-act="nav" data-id="${r}" ${groupOf(route)===g?'aria-current="page"':''}>${ic(G.icon)}<span>${G.name}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`};
-  $('#nav').innerHTML=link('dashboard')+link('approvals',canView('approvals')?scoped('approvals',()=>approvalItems().filter(x=>!fixedStep()||myTurn(x.r)).length):0)+
-   `<button class="grp" data-act="grp" aria-expanded="${groupOpen}" aria-controls="grp1">${ic('clip')}<span>Operations &amp; HR</span><span class="gb num">${tot}</span>${ic('chev','i chev')}</button>
-    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}</div>${glink('pay')}`;
+  $('#nav').innerHTML=(ME.employeeId||ME.role==='self'?link('me'):'')+(ME.role==='self'?'':link('dashboard'))+link('approvals',canView('approvals')?scoped('approvals',()=>approvalItems().filter(x=>!fixedStep()||myTurn(x.r)).length):0)+
+   (ME.role==='self'?'':`<button class="grp" data-act="grp" aria-expanded="${groupOpen}" aria-controls="grp1">${ic('clip')}<span>Operations &amp; HR</span><span class="gb num">${tot}</span>${ic('chev','i chev')}</button>
+    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}</div>${glink('pay')}`);
 }
 function render(focus){
+  if(ME.role==='self'&&route!=='me')route='me'; // My Page is all this account has
   EMP={};(ALL_EMPLOYEES||S.employees).forEach(e=>{normRecs(e);EMP[e.id]=e});
   S.memos.forEach(m=>{if(m.type==='Other Disciplinary Action')m.type='Disciplinary Action'});
   if(groupOf(route))lastOf[groupOf(route)]=route;
@@ -1166,6 +1168,7 @@ const tripKv=r=>[['Driver',offName(r)],['Date of departure',fmt(r.date)],['Time 
 // what happened to the email, which Jotform sends
 function offMail(col,r){
   const to=(r.jotform&&r.jotform.email)||'',w=OFF[col].who;
+  if(r.source==='hris')return`Filed in the HRIS. No email is sent; the ${w} sees the decision on My Page.`;
   if(r.status==='Pending')return`After the Owner decides, Jotform emails the ${w}${to?` at ${to}`:''}.`;
   if(r.decidedVia==='jotform')return'Decided in Jotform, which sent its usual email.';
   const p=r.jotformPush;if(!p)return r.jotformPushError?'Jotform did not accept the decision yet. It is tried again every 5 minutes.':`Not sent to Jotform yet. It goes out within about 5 minutes, then Jotform emails the ${w}.`;
@@ -1191,8 +1194,8 @@ function decideOffice(id,k){
   if(rec.status!=='Pending')return toast(`This ${C.what} is already ${rec.status.toLowerCase()}.`);
   openModal({title:`${dec?'Decline':'Approve'} ${C.what}`,wide:col==='purchases'?1:0,
     body:(col==='trips'?`<dl class="summary">${tripKv(rec).filter(x=>x[1]).map(([l,v])=>`<dt>${l}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`:`<dl class="summary"><dt>Requestor</dt><dd>${esc(offName(rec))}</dd><dt>Date of request</dt><dd>${fmt(rec.date)}</dd></dl>${prTable(rec)}`)+
-      `<div class="silline">${ic('info')}<span>You are ${dec?'declining':'approving'} as the <b>Owner</b>. This is final. It goes to Jotform within about 5 minutes${dec&&col==='trips'?'. Please also tell the driver, because Jotform has not sent an email for a declined trip ticket before.':`, and Jotform emails the ${C.who}.`}</span></div>`+
-      field({id:'dc-rem',name:'remarks',label:dec?'Reason for declining':'Remarks (optional)',type:'textarea',req:dec,attrs:'style="min-height:80px"',help:'This is also saved as a comment in Jotform.'}),
+      `<div class="silline">${ic('info')}<span>You are ${dec?'declining':'approving'} as the <b>Owner</b>. This is final. ${rec.source==='hris'?`It was filed in the HRIS, so no email is sent. The ${C.who} sees the decision on My Page.`:`It goes to Jotform within about 5 minutes${dec&&col==='trips'?'. Please also tell the driver, because Jotform has not sent an email for a declined trip ticket before.':`, and Jotform emails the ${C.who}.`}`}</span></div>`+
+      field({id:'dc-rem',name:'remarks',label:dec?'Reason for declining':'Remarks (optional)',type:'textarea',req:dec,attrs:'style="min-height:80px"',help:rec.source==='hris'?`The ${C.who} sees this on My Page.`:'This is also saved as a comment in Jotform.'}),
     submitLabel:dec?'Decline':'Approve',submitClass:dec?'bad':'ok',
     onSubmit:async fd=>{
       const now=S[col].find(x=>x.id===id);if(!now||now.status!=='Pending'){toast(`This ${C.what} was already decided.`,{kind:'bad'});return}
@@ -3397,7 +3400,7 @@ VIEWS.settings=function(){
   const list=[...USERS].sort((a,b)=>(b.active-a.active)||(a.name||a.email).localeCompare(b.name||b.email));
   h+=`<section class="card"><div class="tw"><table class="tbl" style="min-width:860px"><thead><tr><th>Name</th><th>Access</th><th>Last sign-in</th><th>Status</th><th class="r">Actions</th></tr></thead><tbody>
     ${list.map(u=>`<tr><td><div class="nm">${esc(u.name||'—')}${u.id===MEID?' <span class="chip">You</span>':''}</div><div class="sub">${esc(u.email)}</div></td>
-      <td style="max-width:420px">${accessSummary(u)}</td>
+      <td style="max-width:420px">${u.role==='self'?`<b>My Page only</b>${u.employeeId?'':'<div class="sub">Not linked to a 201 file yet: sees nothing</div>'}`:accessSummary(u)}${selfSummary(u)}</td>
       <td class="num">${u.lastSignIn?fmtTs(u.lastSignIn):'Never'}</td>
       <td>${u.active?`<span class="chip ok">${ic('check')}Active</span>`:`<span class="chip bad">${ic('x2')}Turned off</span>`}</td>
       <td class="r" style="white-space:nowrap"><button class="btn sm ghost" data-act="user-edit" data-id="${u.id}">${ic('edit')}Edit</button>
@@ -3407,6 +3410,123 @@ VIEWS.settings=function(){
     <p class="help">Give each person their email and temporary password yourself. After signing in they can change it themselves under their profile picture (top right) → My account. Turned-off accounts cannot sign in, and their past work keeps their name.</p>`;
   return h;
 };
+// My Page: the account's own 201 file and the requests the person may file for themselves
+const SELF_KINDS={leaves:'Leave',overtime:'Overtime',permits:'Permit to Work',trips:'Trip Ticket',purchases:'Purchase Requisition'};
+const selfSummary=u=>u.employeeId?`<div class="sub"><b style="color:var(--ink)">My Page</b>: ${esc(fullName(EMP[u.employeeId]))} · ${(u.selfFile||[]).length?'can file '+Object.keys(SELF_KINDS).filter(k=>u.selfFile.includes(k)).map(k=>SELF_KINDS[k]).join(', '):'view only'}</div>`:'';
+function selfGrid(u){
+  const linked=u&&u.employeeId,on=k=>linked?(u.selfFile||[]).includes(k):true;
+  return`<fieldset class="field full" id="us-self"><legend>My Page (their own records as an employee)</legend>
+    ${field({id:'us-emp',name:'employeeId',label:'Their 201 file',type:'select',html:empOpts(linked?u.employeeId:'',!!linked).replace('Select employee','Not linked: no My Page')})}
+    <div id="us-kinds" style="margin-top:10px"><label>Requests they can file for themselves</label><div style="display:flex;flex-wrap:wrap;gap:4px 18px">${Object.entries(SELF_KINDS).map(([k,l])=>`<label class="ck"><input type="checkbox" name="selfFile" value="${k}" ${on(k)?'checked':''}> ${l}</label>`).join('')}</div></div>
+    <p class="help">They see only their own 201 file, leave credits, requests and memos. Their requests go through the usual approvals. With no part ticked above, My Page is all they see.</p></fieldset>`;
+}
+function wireSelf(f,u){
+  const e=f.elements['employeeId'],mail=f.elements['email'],sync=()=>{f.querySelector('#us-kinds').hidden=!e.value};let typed=false;
+  e.addEventListener('change',()=>{typed=true;sync()});
+  // the 201 file with the same email is chosen for them
+  const guess=v=>{v=String(v||'').trim().toLowerCase();const l=v?S.employees.filter(x=>isActive(x)&&String(x.email||'').trim().toLowerCase()===v):[];if(!typed&&l.length===1){e.value=l[0].id;sync()}};
+  if(mail)mail.addEventListener('change',()=>guess(mail.value));
+  sync();
+}
+/* ---------------- My Page ----------------
+   Office staff are employees too (user, 2026-12-17): an account linked to its own 201 file in Settings sees that file,
+   its leave credits, requests and memos, and files requests here. Everything comes from and goes through the server
+   function hris-me, which only gives the signed-in person their own records. New requests are ordinary Pending records,
+   so they appear in Approvals at once. They are not in Jotform. */
+let MYD=null,MYERR='',MYTAB='requests',MYLOAD=false;
+async function myLoad(){
+  if(MYLOAD)return;MYLOAD=true;
+  try{MYD=await USER.self({action:'me'});MYERR=''}catch(e){MYERR=e.message||'Could not load your records.'}
+  MYLOAD=false;if(route==='me')renderView();
+}
+// decisions show without a reload
+setInterval(()=>{if(route==='me'&&MYD&&!document.hidden&&!MD.open)myLoad()},60000);
+// run fn with the person's own leaves, so the credits are computed the same way as in their 201 file
+function withMine(fn){const k=S.leaves;S.leaves=MYD.ownLeaves||[];try{return fn()}finally{S.leaves=k}}
+const myStatus=r=>statusChip(r.status)+(r.status==='Pending'&&r.hrOk?`<div class="sub">HR approved · For Final Approval</div>`:'')+(r.remarks?`<div class="sub" style="max-width:240px;overflow-wrap:anywhere">“${esc(r.remarks)}”</div>`:'');
+function myRequests(){
+  const L=[];
+  MYD.leaves.forEach(r=>L.push(['Leave','cal',r,`${r.type} · ${fmt(r.from)}${r.to!==r.from?' – '+fmt(r.to):''} (${r.days} day${r.days===1?'':'s'})`,r.reason]));
+  MYD.overtime.forEach(r=>L.push(['Overtime','ot',r,`${fmt(r.date)} · ${r.hours} hour${r.hours===1?'':'s'}`,r.reason]));
+  MYD.permits.forEach(r=>L.push(['Permit to Work','hat',{...r,status:r.status==='Approved'?'Issued':r.status},`${r.no} · back on ${fmt(r.returnDate)}`,`${r.leaveType} leave ${fmt(r.leaveFrom)} – ${fmt(r.leaveTo)}`]));
+  (MYD.trips||[]).forEach(r=>L.push(['Trip Ticket','truck',r,`${fmt(r.date)} ${r.time} · ${r.destination}`,r.purpose]));
+  (MYD.purchases||[]).forEach(r=>L.push(['Purchase Requisition','cart',r,r.items.slice(0,3).join(', ')+(r.items.length>3?` and ${r.items.length-3} more`:''),peso(r.total)]));
+  L.sort((a,b)=>(b[2].filedAt||'')<(a[2].filedAt||'')?-1:1);
+  if(!L.length)return emptyBlock('No requests yet','Requests you file appear here with their status.');
+  return`<div class="tw"><table class="tbl" style="min-width:760px"><thead><tr><th>Request</th><th>Details</th><th>Filed</th><th>Status</th></tr></thead><tbody>${L.map(([k,i,r,d,w])=>`<tr><td style="white-space:nowrap"><span class="chip">${ic(i)}${k}</span></td><td style="max-width:380px"><div class="nm" style="overflow-wrap:anywhere">${esc(d)}</div><div class="sub" style="overflow-wrap:anywhere">${esc(w||'')}</div></td><td class="num" style="white-space:nowrap">${fmtDT(r.filedAt)}</td><td>${myStatus(r)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function myProfile(){
+  const e=MYD.profile,kv=(l,v)=>`<div><dt>${l}</dt><dd style="overflow-wrap:anywhere">${v||v===0?esc(v):'—'}</dd></div>`,dk=(l,v)=>kv(l,v?fmt(v):''),ps=v=>v===''||v==null?'':peso(v);
+  const sec=(t,x)=>`<section class="sect"><h4>${t}</h4><dl class="kv">${x}</dl></section>`;
+  return`<p class="help" style="margin:0 0 6px">If something is wrong or missing, please tell HR. Only HR can change your 201 file.</p>`+
+    sec('Employment',kv('ID number',e.empNo)+kv('Status',e.employmentType)+kv('Company',e.client)+kv('Position',e.position)+kv('Department',e.department)+dk('Date hired',e.hireDate)+dk('Date of regularization',e.regularizedOn)+kv('Shift',[e.shiftStart,e.shiftEnd].filter(Boolean).join(' – ')))+
+    sec('Compensation',kv('Daily salary',ps(e.dailySalary))+kv('Monthly salary',ps(e.monthlySalary))+kv('Other allowance',ps(e.allowance))+kv('AUB account',MYD.profile.bankLast4?'•••• '+MYD.profile.bankLast4:''))+
+    sec('Personal information',kv('Last name',e.lastName)+kv('First name',e.firstName)+kv('Middle name',e.middleName)+kv('Extension name',e.suffix)+kv('Sex',e.gender)+dk('Date of birth',e.birthDate)+kv('Place of birth',e.birthPlace)+kv('Civil status',e.civilStatus)+kv('Nationality',e.nationality)+kv('Religion',e.religion)+kv('Contact number',e.mobile)+kv('Email',e.email)+kv('Present address',e.address)+kv('Permanent address',e.permanentAddress))+
+    sec('Education',kv('Educational attainment',e.education)+kv('School graduated',e.school)+kv('Course / strand',e.course))+
+    sec('Government IDs',kv('SSS',e.sss)+kv('TIN',e.tin)+kv('PhilHealth',e.philhealth)+kv('Pag-IBIG',e.pagibig))+
+    sec('Emergency contact',kv('Contact person',e.emergencyName)+kv('Contact number',e.emergencyPhone)+kv('Relationship',e.emergencyRelation))+
+    `<section class="sect"><h4>Requirements (${docCount(e)} of ${docTotal(e)} submitted)</h4><ul class="docs">${docsFor(e).concat([OTHER_DOC]).map(([k,l])=>{const fs=docFiles(e,k);if(k===OTHER_DOC[0]&&!fs.length)return'';return`<li class="doc"><div class="doc-h"><b style="flex:1">${esc(l)}</b>${docHas(e,k)?`<span class="chip ok">${ic('check')}Submitted</span>`:'<span class="chip warn">Missing</span>'}</div>${fs.map(x=>`<button class="link" data-act="my-open" data-id="${esc(x.id)}">${ic('pclip','i sm')}${esc(x.name)}</button>`).join('')}</li>`}).join('')}</ul></section>`;
+}
+VIEWS.me=function(){
+  if(!ME.employeeId)return ph('My Page','Your account is not linked to your 201 file yet. Ask your HRIS admin to link it in Settings.');
+  if(MYERR&&!MYD)return ph('My Page','')+`<div class="banner">${ic('alert')}<span class="grow">${esc(MYERR)}</span><button class="btn sm ghost" data-act="my-reload">Try again</button></div>`;
+  if(!MYD){myLoad();return ph('My Page','Loading your records…')+'<div class="skel" style="height:240px"></div>'}
+  const e=MYD.profile,can=MYD.canFile||[],open=MYD.memos.filter(m=>!m.ackAt).length;
+  const tabs=[['requests','My requests'],['credits','Leave credits'],['file','My 201 file'],['memos',`Memos${open?` (${open} new)`:''}`]];
+  let h=ph(`Hello, ${esc(e.firstName||MYD.employee.name)}`,`${esc([e.empNo,e.position,e.client].filter(Boolean).join(' · '))}`);
+  if(can.length)h+=`<section class="card"><h3 style="margin:0 0 10px;font-size:16px">File a request</h3><div style="display:flex;flex-wrap:wrap;gap:8px">${can.map(k=>`<button class="btn" data-act="my-file" data-id="${k}">${ic('plus')}${SELF_KINDS[k]}</button>`).join('')}</div></section>`;
+  h+=`<div role="group" aria-label="My records" style="display:flex;flex-wrap:wrap;gap:8px;margin:14px 0">${tabs.map(([k,l])=>`<button class="btn sm ${MYTAB===k?'':'ghost'}" aria-pressed="${MYTAB===k}" data-act="my-tab" data-id="${k}">${l}</button>`).join('')}</div>`;
+  h+='<section class="card">'+(MYTAB==='file'?myProfile():MYTAB==='credits'?withMine(()=>silCard(e)):MYTAB==='memos'
+    ?(MYD.memos.length?`<div class="rows">${MYD.memos.map(m=>`<button class="row" data-act="my-memo" data-id="${esc(m.id)}"><div class="grow"><span class="nm">${esc(m.subject)}</span><div class="meta">${esc(m.no)} · ${esc(m.type)} · ${fmt(m.issuedOn)}</div></div>${m.ackAt?`<span class="chip ok">${ic('check')}Acknowledged</span>`:'<span class="chip warn">New</span>'}</button>`).join('')}</div>`:emptyBlock('No memos','Memos addressed to you appear here.'))
+    :myRequests())+'</section>';
+  return h;
+};
+async function myOpenFile(id){const w=window.open('about:blank','_blank');try{const r=await USER.self({action:'fileurl',id});if(w)w.location=r.url;else location.href=r.url}catch(e){if(w)w.close();toast(e.message,{kind:'bad'})}}
+function myMemo(id){
+  const m=MYD.memos.find(x=>x.id===id);if(!m)return;
+  openModal({title:`${esc(m.no)} · ${esc(m.type)}`,wide:1,
+    body:`<article class="memo-doc"><dl class="memo-meta"><dt>To</dt><dd>${esc(m.to)}</dd><dt>From</dt><dd>${esc(m.from)}</dd><dt>Date</dt><dd>${fmt(m.issuedOn)}</dd><dt>Re</dt><dd>${esc(m.subject)}</dd></dl><div class="memo-body">${esc(m.text||m.body)}</div>${m.responseDue?`<p class="memo-note">Please submit your written explanation on or before <b>${fmt(m.responseDue)}</b>.</p>`:''}</article>`,
+    foot:`<button type="button" class="btn ghost left" data-close>Close</button>${m.ackAt?`<span class="chip ok">${ic('check')}Acknowledged ${fmtTs(m.ackAt)}</span>`:'<button type="submit" class="btn ok">I received this memo</button>'}`,
+    onSubmit:async(fd,f)=>{if(m.ackAt)return;try{const r=await USER.self({action:'ack',id});m.ackAt=r.ackAt;toast('Memo acknowledged.');renderView()}catch(e){return myErr(f,e)}}});
+}
+function myErr(f,e){f.querySelectorAll('.formerr').forEach(x=>x.remove());f.querySelector('.mbody').insertAdjacentHTML('afterbegin',`<div class="formerr" role="alert">${esc(e.message||'This was not sent. Try again.')}</div>`);f.querySelector('.formerr').scrollIntoView({block:'nearest'});return false}
+const myRead=file=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok({name:file.name,type:file.type,data:String(r.result).split(',')[1]||''});r.onerror=()=>no(new Error(`${file.name} could not be read.`));r.readAsDataURL(file)});
+function myFile(kind){
+  if(!MYD||!(MYD.canFile||[]).includes(kind))return;const t=today(),C=SELF_KINDS[kind];
+  const T=(id,name,label,o={})=>field({id:'mr-'+id,name,label,...o}),att=`<div class="field full"><label for="mr-att">Attachments (optional)</label><input id="mr-att" name="att" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp"><p class="help">PDF, JPG or PNG. Up to 3 files, 5 MB each.${kind==='permits'?' For sick leave, attach the medical or fit-to-work certificate.':''}</p></div>`;
+  const used=new Set(MYD.permits.filter(p=>p.status!=='Declined').map(p=>p.leaveId)),lv=MYD.leaves.filter(l=>l.status!=='Declined'&&!used.has(l.id));
+  if(kind==='permits'&&!lv.length)return toast('A permit to work is for returning from a leave. File the leave first.',{kind:'bad'});
+  const item=()=>`<div class="pr-line" style="display:grid;grid-template-columns:2fr .7fr .8fr 1fr 2fr auto;gap:8px;align-items:center;min-width:640px">${[['item','Item','text'],['qty','Qty','number'],['unit','Unit','text'],['price','Unit price','number'],['purpose','Purpose','text']].map(([k,l,y])=>`<input data-k="${k}" type="${y}" ${y==='number'?'min="0" step="any"':''} aria-label="${l}" placeholder="${l}">`).join('')}<button type="button" class="icon-btn" data-x aria-label="Remove item">${ic('x')}</button></div>`;
+  const body={
+    leaves:()=>T('type','type','Leave type',{type:'select',req:1,opts:LEAVE_TYPES})+T('from','from','From',{type:'date',req:1,value:t})+T('to','to','To',{type:'date',req:1,value:t})+T('reason','reason','Reason',{type:'textarea',full:1,req:1})+`<p class="help full" id="mr-info" style="margin:0;font-weight:600;grid-column:1/-1"></p>`+att,
+    overtime:()=>T('date','date','Date of overtime',{type:'date',req:1,value:t})+T('hours','hours','Hours',{type:'number',req:1,attrs:'min="0.5" max="24" step="0.5"'})+T('reason','reason','Reason',{type:'textarea',full:1,req:1}),
+    permits:()=>T('leave','leaveId','Leave you are returning from',{type:'select',req:1,full:1,opts:lv.map(l=>[l.id,`${l.type} · ${fmt(l.from)} – ${fmt(l.to)} (${l.status})`]),value:lv[0].id})+T('ret','returnDate','Date returning to work',{type:'date',req:1,value:nextWorkday(lv[0].to)})+T('note','note','Note (optional)',{type:'textarea',full:1})+att,
+    trips:()=>T('date','date','Date of departure',{type:'date',req:1,value:t})+T('time','time','Time of departure',{type:'time',req:1})+T('veh','vehicle','Vehicle',{req:1})+T('plate','plate','Plate number')+T('mil','mileage','Mileage before trip')+T('pass','passengers','Passenger(s)')+T('dest','destination','Destination(s)',{req:1,full:1})+T('purp','purpose','Purpose of trip',{type:'textarea',req:1,full:1})+att,
+    purchases:()=>`<div class="field full" id="mr-items"><label>Items</label><div style="overflow:auto"><div id="mr-lines" style="display:grid;gap:8px">${item()}</div></div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><button type="button" class="btn sm ghost" id="mr-add">${ic('plus')}Add item</button><b id="mr-total" class="num"></b></div></div>`
+  }[kind]();
+  const lines=f=>[...f.querySelectorAll('.pr-line')].map(r=>Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i=>[i.dataset.k,i.value.trim()])));
+  openModal({title:`File ${kind==='overtime'?'Overtime':'a '+C}`,wide:kind==='purchases'||kind==='trips'?1:0,submitLabel:'Submit for approval',
+    body:`<div class="fg">${body}</div><p class="help" style="margin:12px 0 0">${kind==='trips'||kind==='purchases'?'This goes to the Owner for approval.':'This goes to HR, then to the Owner for final approval.'} You will see the decision on My Page${kind==='overtime'?', and it is also emailed to you':''}.</p>`,
+    onOpen:f=>{
+      if(kind==='leaves'){const u=()=>{const part=['Half Day','Undertime'].includes(f.type.value);f.to.closest('.field').hidden=part;if(part||f.to.value<f.from.value)f.to.value=f.from.value;const n=part?.5:leaveDays(f.from.value,f.to.value),pool=creditPool(MYD.profile,f.type.value);
+          let x='';if(pool){const s=withMine(()=>creditInfo(MYD.profile,pool));x=s?s.eligible?` · ${f2(s.available)} ${POOL_LABEL[pool]} credit${s.available===1?'':'s'} left`:` · ${notEligibleText(s,MYD.profile)}`:''}
+          f.querySelector('#mr-info').textContent=`${n} day${n===1?'':'s'}${part?'':' (Sundays excluded)'}${x}`};f.addEventListener('change',u);u()}
+      if(kind==='permits')f.leaveId.addEventListener('change',()=>{const l=lv.find(x=>x.id===f.leaveId.value);if(l)f.returnDate.value=nextWorkday(l.to)});
+      if(kind==='purchases'){const box=f.querySelector('#mr-lines'),sum=()=>{f.querySelector('#mr-total').textContent='Total: '+peso(lines(f).reduce((s,i)=>s+(+i.qty||0)*(+i.price||0),0))};
+        f.querySelector('#mr-add').onclick=()=>{box.insertAdjacentHTML('beforeend',item());box.lastElementChild.querySelector('input').focus()};
+        box.addEventListener('click',ev=>{const b=ev.target.closest('[data-x]');if(b&&box.children.length>1){b.closest('.pr-line').remove();sum()}});box.addEventListener('input',sum);sum()}
+    },
+    onSubmit:async(fd,f)=>{
+      const data=kind==='purchases'?{items:lines(f)}:Object.fromEntries([...fd.entries()].filter(([k])=>k!=='att'));
+      if(kind==='leaves'&&data.to<data.from){setErr(f.querySelector('#mr-to'),'The end date must be on or after the start date.');return false}
+      const fl=f.querySelector('#mr-att'),pick=fl?[...fl.files]:[];
+      if(pick.length>3){setErr(fl,'Attach up to 3 files.');return false}
+      const big=pick.find(x=>x.size>5*1048576);if(big){setErr(fl,`${big.name} is over 5 MB.`);return false}
+      try{await USER.self({action:'file',kind,data,files:await Promise.all(pick.map(myRead))})}catch(e){return myErr(f,e)}
+      MYTAB='requests';toast(`${C} filed and waiting for approval.`);myLoad();
+    }});
+}
+
 const accessOpts=[['custom','Custom – choose the parts and sites below'],['admin','Admin – everything, plus Settings']];
 // the per-part grid: View / Edit, and for parts tied to employees, All sites or the ticked sites
 function accessGrid(a,email){
@@ -3446,12 +3566,13 @@ function userForm(id){
     body:field({id:'us-name',name:'name',label:'Full name',req:1,value:u?u.name:''})+
       (u?`<div class="field"><label>Email</label><div class="ro-val">${esc(u.email)}</div></div>`:field({id:'us-email',name:'email',label:'Email',type:'email',req:1,attrs:'autocomplete="off"',help:'They sign in with this email.'}))+
       field({id:'us-role',name:'role',label:'Access',type:'select',blank:false,value:u&&u.role==='admin'?'admin':'custom',opts:accessOpts})+
-      accessGrid(u?u.access:{},u&&u.email)+
+      accessGrid(u?u.access:{},u&&u.email)+selfGrid(u)+
       (u?'':passField(tempPass())),
-    wide:true,onOpen:wireAccessGrid,
+    wide:true,onOpen:f=>{wireAccessGrid(f);wireSelf(f,u)},
     onSubmit:async(fd,f)=>{
       f.querySelectorAll('.formerr').forEach(e=>e.remove());
-      const b={name:fd.get('name'),role:fd.get('role'),access:accessFrom(fd)};
+      const b={name:fd.get('name'),role:fd.get('role'),access:accessFrom(fd),employeeId:String(fd.get('employeeId')||''),selfFile:fd.getAll('selfFile')};
+      if(b.role!=='admin'&&!b.employeeId&&!Object.values(b.access).some(a=>a.view)){setErr(f.querySelector('#us-emp'),'Tick at least one part above, or choose their 201 file.');return false}
       if(b.role!=='admin'&&Object.values(b.access).some(a=>a.sites&&!a.sites.length&&a.view)){f.querySelector('.mbody').insertAdjacentHTML('afterbegin','<div class="formerr" role="alert">A part with “All sites” unticked needs at least one site ticked.</div>');f.querySelector('.formerr').scrollIntoView({block:'nearest'});return false}
       const r=await userCall(u?{action:'update',id,...b}:{action:'create',email:fd.get('email'),password:fd.get('password'),...b},f);
       if(r!==false)toast(u?'Account updated.':`Account created for ${fd.get('email')}. Give them their temporary password.`);
@@ -5617,6 +5738,7 @@ const ACT={
   'me-settings':()=>{meMenu(false);go('settings')},
   'me-account':()=>{meMenu(false);myAccount()},
   'me-signout':()=>{meMenu(false);confirmBox('Sign out?',`You are signed in as <b>${esc(ME.email)}</b>.`,'Sign out',()=>USER.signOut())},
+  'my-file':(el,id)=>myFile(id),'my-open':(el,id)=>myOpenFile(id),'my-memo':(el,id)=>myMemo(id),'my-tab':(el,id)=>{MYTAB=id;renderView()},'my-reload':()=>{MYD=null;MYERR='';renderView()},
   'user-add':()=>userForm(),
   'user-edit':(el,id)=>userForm(id),
   'user-pass':(el,id)=>userPass(id),
@@ -5719,7 +5841,7 @@ async function init(){
   try{if(window.claude&&typeof window.claude.use==='function'){[db,user,assets]=await Promise.all([window.claude.use('db').catch(()=>null),window.claude.use('user').catch(()=>null),window.claude.use('assets').catch(()=>null)])}}catch(e){}
   USER=user;ASSETS=db?assets:null;
   if(user){
-    try{const me=await user.me();MEID=me.id;ME={role:me.role||'staff',approver:me.approver||'',access:me.access||null,name:me.name||'',email:me.email||''};const av=$('#me');if(me.name){av.title=me.name;av.textContent=me.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()}}catch(e){}
+    try{const me=await user.me();MEID=me.id;ME={role:me.role||'staff',approver:me.approver||'',access:me.access||null,name:me.name||'',email:me.email||'',employeeId:me.employeeId||'',selfFile:me.selfFile||[]};const av=$('#me');if(me.name){av.title=me.name;av.textContent=me.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()}}catch(e){}
     try{if(await user.can('data.write')===false)document.body.classList.add('ro')}catch(e){}
     if(user.refresh){
       // access changed in Settings applies without a reload: checked every minute and when the tab is opened again
@@ -5727,9 +5849,9 @@ async function init(){
       const check=async()=>{
         if(busy||document.hidden)return;busy=true;
         try{const me=await user.refresh();
-          if(me&&JSON.stringify([me.role,me.access])!==JSON.stringify([ME.role,ME.access])){
-            ME={...ME,role:me.role||'staff',approver:me.approver||'',access:me.access||null};
-            document.body.classList.toggle('ro',ME.role==='viewer');
+          if(me&&JSON.stringify([me.role,me.access,me.employeeId||'',me.selfFile||[]])!==JSON.stringify([ME.role,ME.access,ME.employeeId||'',ME.selfFile||[]])){
+            ME={...ME,role:me.role||'staff',approver:me.approver||'',access:me.access||null,employeeId:me.employeeId||'',selfFile:me.selfFile||[]};MYD=null;MYERR='';
+            document.body.classList.toggle('ro',['viewer','self'].includes(ME.role));
             refresh();toast('Your HRIS access was updated.');
           }}catch(e){}
         busy=false;

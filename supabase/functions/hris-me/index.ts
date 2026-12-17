@@ -4,6 +4,10 @@
 //   who      (no sign-in needed) Employee ID -> the sign-in email of that employee's account
 //   me       the employee's own name/position/site, leaves, permits to work, overtime and memos
 //   ack      the employee acknowledges receipt of a memo addressed to them
+//   file     My Page in the HRIS: an office staff account linked to its 201 file files a request of its own
+//   fileurl  a short-lived link to one of the caller's own files
+// Office staff accounts (admin, staff, viewer, or "self" = My Page only) use me, ack, file and fileurl when an HRIS admin
+// linked them to their 201 file (employee_id) in Settings; self_file lists the requests they may file.
 //   password the employee sets a new password (required on first sign-in and after HR resets it)
 import { createClient } from "npm:@supabase/supabase-js@2.50.0";
 
@@ -67,6 +71,106 @@ const memoView = (m: Doc, e: Doc) => ({
   ackAt: m.toType === "employee" ? s(m.ackAt) : s(m.acks?.[e.id]),
 });
 
+// ---------- My Page ----------
+const KINDS = ["leaves", "overtime", "permits", "trips", "purchases"];
+const STAFF = ["admin", "staff", "viewer", "self"];
+const isStaff = (u: Doc) => STAFF.includes(s(u.app_metadata?.hris_role) || "staff");
+const mayFile = (u: Doc): string[] => isStaff(u) && Array.isArray(u.app_metadata?.self_file) ? KINDS.filter((k) => u.app_metadata.self_file.includes(k)) : [];
+const LEAVE_TYPES = ["Vacation", "Sick", "Emergency", "Personal", "Half Day", "Undertime", "Bereavement", "Maternity", "Paternity", "Solo Parent", "Leave Without Pay"];
+// the person's own 201 file. Left out: evaluations, HR's notes and the full bank account number
+const PROFILE = ["id", "empNo", "biometricId", "firstName", "middleName", "lastName", "suffix", "gender", "birthDate", "birthPlace", "civilStatus", "nationality", "religion",
+  "mobile", "email", "address", "permanentAddress", "dependents", "education", "school", "course", "client", "site", "position", "department", "status", "employmentType", "hireDate",
+  "regularizedOn", "shiftStart", "shiftEnd", "restDay", "supervisorName", "probContractNo", "regContractNo", "companyOrientation", "clientOrientation", "dailySalary", "monthlySalary",
+  "allowance", "allowanceNote", "sss", "tin", "philhealth", "pagibig", "hdmfTracking", "emergencyName", "emergencyPhone", "emergencyRelation", "medicalDate", "medicalClinic",
+  "medicalResult", "soloParent", "soloParentId", "soloParentValidUntil", "pwd", "pwdType", "pwdId", "pwdValidUntil", "docs"];
+// deno-lint-ignore no-explicit-any
+const fileView = (f: any) => ({ id: s(f.id), name: s(f.name), type: s(f.type), size: Number(f.size) || 0, at: s(f.at) });
+function profile(e: Doc) {
+  const out: Doc = Object.fromEntries(PROFILE.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]));
+  out.files = Object.fromEntries(Object.entries(e.files ?? {}).map(([k, l]) => [k, (Array.isArray(l) ? l : []).filter((f) => f?.id).map(fileView)]));
+  if (e.bank?.accountNo) out.bankLast4 = s(e.bank.accountNo).slice(-4);
+  return out;
+}
+class Bad extends Error {}
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const day = (v: unknown, label: string) => {
+  const d = s(v), t = new Date(d + "T00:00:00Z");
+  if (!DAY.test(d) || isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== d) throw new Bad(`${label}: choose a date.`);
+  return d;
+};
+const text = (v: unknown, label: string, max = 1000, req = true) => {
+  const x = s(v);
+  if (req && !x) throw new Bad(`${label} is required.`);
+  if (x.length > max) throw new Bad(`${label} is too long (up to ${max} characters).`);
+  return x;
+};
+const addDay = (d: string, n: number) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const workdays = (a: string, b: string) => { let n = 0; for (let d = a; d <= b; d = addDay(d, 1)) if (new Date(d + "T00:00:00Z").getUTCDay()) n++; return n; };
+const manila = () => new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+const MAX_FILE = 5 * 1048576, MIMES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+// deno-lint-ignore no-explicit-any
+function readFiles(list: any) {
+  const l = Array.isArray(list) ? list : [];
+  if (l.length > 3) throw new Bad("Attach up to 3 files.");
+  return l.map((f) => {
+    const name = s(f?.name).slice(0, 140) || "file", type = s(f?.type), data = String(f?.data ?? "");
+    if (!MIMES.includes(type)) throw new Bad(`${name}: attach a PDF, JPG or PNG file.`);
+    if (data.length > MAX_FILE * 1.4) throw new Bad(`${name} is over 5 MB.`);
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)); } catch { throw new Bad(`${name} could not be read. Attach it again.`); }
+    if (!bytes.length || bytes.length > MAX_FILE) throw new Bad(`${name} is empty or over 5 MB.`);
+    return { name, type, bytes };
+  });
+}
+// checks the request and returns the record, in the same shape as HR's own forms and the Jotform sync
+async function request(kind: string, x: Doc, e: Doc, own: Doc[]): Promise<Doc> {
+  const base = { employeeId: e.id, client: s(e.client), site: s(e.site) };
+  if (kind === "leaves") {
+    const type = s(x.type), part = type === "Half Day" || type === "Undertime";
+    if (!LEAVE_TYPES.includes(type)) throw new Bad("Choose a leave type.");
+    const from = day(x.from, "From"), to = part ? from : day(x.to, "To");
+    if (to < from) throw new Bad("The end date must be on or after the start date.");
+    if (to > addDay(from, 366)) throw new Bad("A leave can cover up to one year.");
+    const n = workdays(from, to);
+    if (!n) throw new Bad("The selected dates only cover Sundays. Choose at least one working day.");
+    const same = own.find((l) => (l.status === "Pending" || l.status === "Approved") && s(l.from) <= to && s(l.to) >= from);
+    if (same) throw new Bad(`You already have a ${s(same.status).toLowerCase()} ${s(same.type)} leave on ${s(same.from)} to ${s(same.to)}.`);
+    return { ...base, type, from, to, days: part ? 0.5 : n, reason: text(x.reason, "Reason") };
+  }
+  if (kind === "overtime") {
+    const date = day(x.date, "Date of overtime"), hours = Number(x.hours);
+    if (!(hours >= 0.5 && hours <= 24)) throw new Bad("Hours: enter 0.5 to 24.");
+    if (own.some((o) => (o.status === "Pending" || o.status === "Approved") && o.date === date)) throw new Bad("You already have an overtime request for that date.");
+    return { ...base, date, hours: Math.round(hours * 100) / 100, department: s(e.department), reason: text(x.reason, "Reason") };
+  }
+  if (kind === "permits") {
+    const l = await doc("leaves", s(x.leaveId));
+    if (!l || l.employeeId !== e.id || l.status === "Declined") throw new Bad("Choose the leave you are returning from.");
+    if (own.some((p) => p.leaveId === l.id && p.status !== "Declined")) throw new Bad("You already have a permit to work for that leave.");
+    const returnDate = day(x.returnDate, "Date returning to work");
+    if (returnDate < s(l.from)) throw new Bad("The return date is before the leave.");
+    const t = manila(), y = t.slice(0, 4);
+    const top = (await docs("permits")).reduce((m, p) => { const r = /^PTW(\d{4})-\d{2}-(\d{4})$/.exec(s(p.no)); return r && r[1] === y ? Math.max(m, +r[2]) : m; }, 0);
+    return { ...base, no: `PTW${y}-${t.slice(5, 7)}-${String(top + 1).padStart(4, "0")}`, leaveId: l.id, leaveType: s(l.type), leaveFrom: s(l.from), leaveTo: s(l.to), leaveDays: l.days ?? null, returnDate, note: text(x.note, "Note", 1000, false) };
+  }
+  if (kind === "trips") {
+    const m = /^(\d{2}):(\d{2})$/.exec(s(x.time));
+    if (!m) throw new Bad("Enter the time of departure.");
+    return { ...base, kind: "trip", date: day(x.date, "Date of departure"), time: `${+m[1] % 12 || 12}:${m[2]} ${+m[1] < 12 ? "AM" : "PM"}`, dateFilled: manila(),
+      vehicle: text(x.vehicle, "Vehicle", 120), plate: text(x.plate, "Plate number", 40, false), mileage: text(x.mileage, "Mileage", 40, false),
+      passengers: text(x.passengers, "Passengers", 400, false), destination: text(x.destination, "Destination", 400), purpose: text(x.purpose, "Purpose") };
+  }
+  const items = (Array.isArray(x.items) ? x.items : []).slice(0, 50).filter((i: Doc) => i && (s(i.item) || s(i.qty) || s(i.price))).map((i: Doc) => {
+    const item = text(i.item, "Item name", 200), qty = Number(i.qty), price = Number(i.price || 0);
+    if (!(qty > 0)) throw new Bad(`${item}: enter the quantity.`);
+    if (!(price >= 0)) throw new Bad(`${item}: the unit price is not a number.`);
+    return { item, qty: String(qty), unit: text(i.unit, "Unit", 40, false), price: String(price), purpose: text(i.purpose, "Purpose", 300, false) };
+  });
+  if (!items.length) throw new Bad("Add at least one item.");
+  const sum = (f: (i: Doc) => number) => Math.round(items.reduce((t: number, i: Doc) => t + f(i), 0) * 100) / 100;
+  return { ...base, kind: "purchase", date: manila(), items, totalQty: sum((i) => +i.qty), total: sum((i) => +i.qty * +i.price) };
+}
+
 // the employee's account, read fresh so a turned-off or changed account takes effect at once
 async function caller(req: Request) {
   const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -75,7 +179,7 @@ async function caller(req: Request) {
   if (!me?.user) return null;
   const { data: fresh } = await sb.auth.admin.getUserById(me.user.id);
   const u = fresh?.user;
-  if (!u || u.app_metadata?.hris_role !== "employee" || !s(u.app_metadata?.employee_id)) return null;
+  if (!u || (u.app_metadata?.hris_role !== "employee" && !isStaff(u)) || !s(u.app_metadata?.employee_id)) return null;
   if (u.banned_until && new Date(u.banned_until) > new Date()) return null;
   return u;
 }
@@ -102,7 +206,41 @@ Deno.serve(async (req) => {
     const e = await doc("employees", empId);
     if (!e) return json({ error: "Your 201 file was not found. Please contact HR." }, 404);
 
+    if (action === "file") {
+      const kind = s(b.kind);
+      if (!mayFile(u).includes(kind)) return json({ error: "Your account may not file this request. Ask your HRIS admin." }, 403);
+      if (s(e.status) && s(e.status) !== "Active") return json({ error: "Your 201 file is not active. Please contact HR." }, 403);
+      const data = await request(kind, b.data ?? {}, e, await docs(kind, ["employeeId", empId]));
+      const att: Doc[] = [], at = new Date().toISOString();
+      if (kind !== "overtime" && kind !== "purchases") {
+        for (const f of readFiles(b.files)) {
+          const id = crypto.randomUUID().replace(/-/g, "");
+          const { error } = await sb.storage.from("hris-files").upload(id, f.bytes, { contentType: f.type, upsert: false });
+          if (error) throw error;
+          att.push({ id, name: f.name, type: f.type, size: f.bytes.length, at });
+        }
+        data.attachments = att;
+      }
+      const id = crypto.randomUUID();
+      const { error } = await sb.from("hris_docs").insert({ collection: kind, id, updated_at: at, data: { id, ...data, source: "hris", filedBy: u.id, status: "Pending", filedAt: at } });
+      if (error) throw error;
+      return json({ ok: true, id });
+    }
+
+    if (action === "fileurl") {
+      const want = s(b.id);
+      const mine = [...Object.values(e.files ?? {}).flat() as Doc[]];
+      if (!mine.some((f) => f?.id === want)) {
+        const rows = (await Promise.all(["leaves", "permits", "trips"].map((k) => docs(k, ["employeeId", empId])))).flat();
+        if (!want || !rows.some((r) => (r.attachments ?? []).some((f: Doc) => f?.id === want))) return json({ error: "File not found." }, 404);
+      }
+      const { data, error } = await sb.storage.from("hris-files").createSignedUrl(want, 600);
+      if (error) throw error;
+      return json({ url: data.signedUrl });
+    }
+
     if (action === "password") {
+      if (isStaff(u)) return json({ error: "Change your password under My account." }, 400);
       const p = String(b.password ?? "");
       if (p.length < 8) return json({ error: "Use at least 8 characters." }, 400);
       const { error } = await sb.auth.admin.updateUserById(u.id, { password: p, app_metadata: { ...u.app_metadata, must_change: false } });
@@ -131,6 +269,8 @@ Deno.serve(async (req) => {
         docs("leaves", ["employeeId", empId]), docs("permits", ["employeeId", empId]),
         docs("overtime", ["employeeId", empId]), docs("memos"),
       ]);
+      const staff = isStaff(u), can = mayFile(u);
+      const [tr, pu] = staff ? await Promise.all([docs("trips", ["employeeId", empId]), docs("purchases", ["employeeId", empId])]) : [[], []];
       const desc = (k: string) => (a: Doc, b2: Doc) => (s(a[k]) < s(b2[k]) ? 1 : -1);
       return json({
         mustChange: u.app_metadata.must_change === true,
@@ -139,22 +279,30 @@ Deno.serve(async (req) => {
           site: s(e.site), department: s(e.department), hireDate: s(e.hireDate), employmentType: s(e.employmentType),
         },
         forms: FORMS,
+        ...(staff ? {
+          profile: profile(e), canFile: can,
+          // same fields as the HRIS records, so the leave credits are computed the same way
+          ownLeaves: lv.map((l) => ({ id: l.id, employeeId: empId, type: s(l.type), from: s(l.from), to: s(l.to), days: l.days ?? 0, status: s(l.status), creditDays: l.creditDays ?? null })),
+          trips: tr.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), time: s(r.time), vehicle: s(r.vehicle), destination: s(r.destination), purpose: s(r.purpose), status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
+          purchases: pu.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), items: (r.items ?? []).map((i: Doc) => s(i.item)).filter(Boolean), total: Number(r.total) || 0, status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
+        } : {}),
         leaves: lv.sort(desc("from")).map((l) => ({
           id: l.id, type: s(l.type), from: s(l.from), to: s(l.to), days: l.days ?? null, status: s(l.status), filedAt: s(l.filedAt),
-          reason: s(l.reason), remarks: l.status === "Pending" ? "" : s(l.remarks), unpaidDays: l.unpaidDays ?? null,
+          reason: s(l.reason), remarks: l.status === "Pending" ? "" : s(l.remarks), unpaidDays: l.unpaidDays ?? null, ...(staff ? { hrOk: !!l.hrApproval } : {}),
         })),
         permits: pm.sort(desc("returnDate")).map((p) => ({
           id: p.id, no: s(p.no), returnDate: s(p.returnDate), leaveType: s(p.leaveType), leaveFrom: s(p.leaveFrom),
-          leaveTo: s(p.leaveTo), status: s(p.status), filedAt: s(p.filedAt),
+          leaveTo: s(p.leaveTo), status: s(p.status), filedAt: s(p.filedAt), ...(staff ? { leaveId: s(p.leaveId), hrOk: !!p.hrApproval, remarks: p.status === "Pending" ? "" : s(p.remarks) } : {}),
         })),
         overtime: ot.sort(desc("date")).map((o) => ({
-          id: o.id, date: s(o.date), hours: Number(o.hours) || 0, reason: s(o.reason), status: s(o.status), filedAt: s(o.filedAt),
+          id: o.id, date: s(o.date), hours: Number(o.hours) || 0, reason: s(o.reason), status: s(o.status), filedAt: s(o.filedAt), ...(staff ? { hrOk: !!o.hrApproval, remarks: o.status === "Pending" ? "" : s(o.remarks) } : {}),
         })),
         memos: mm.filter((m) => m.status !== "Draft" && isFor(m, e)).sort(desc("issuedOn")).map((m) => memoView(m, e)),
       });
     }
     return json({ error: "Unknown action." }, 400);
   } catch (err) {
+    if (err instanceof Bad) return json({ error: err.message }, 400);
     console.error(err);
     return json({ error: "Something went wrong. Please try again." }, 500);
   }

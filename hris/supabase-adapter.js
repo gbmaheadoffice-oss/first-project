@@ -103,7 +103,7 @@ async function enter(user){
   if(!name)name=user.email.split('@')[0];
   /* access set in Settings → User access (hris-admin); accounts made before that are staff */
   const am=user.app_metadata||{};
-  ME={id:user.id,name,email:user.email,role:['admin','staff','viewer'].includes(am.hris_role)?am.hris_role:'staff',approver:am.approver||'',access:am.hris_access||null};
+  ME={id:user.id,name,email:user.email,role:['admin','staff','viewer','self'].includes(am.hris_role)?am.hris_role:'staff',approver:am.approver||'',access:am.hris_access||null,employeeId:am.employee_id||'',selfFile:am.self_file||[]};
   sb.from('hris_profiles').upsert({id:user.id,name,email:user.email,updated_at:new Date().toISOString()}).then(()=>{},()=>{});
   const g=document.getElementById('gate');if(g)g.remove();
   readyResolve();
@@ -212,14 +212,14 @@ const db={
 
 /* ---------------- user ---------------- */
 const user={
-  me:async()=>({id:ME.id,name:ME.name,email:ME.email,role:ME.role,approver:ME.approver,access:ME.access}),
+  me:async()=>({id:ME.id,name:ME.name,email:ME.email,role:ME.role,approver:ME.approver,access:ME.access,employeeId:ME.employeeId,selfFile:ME.selfFile}),
   /* re-reads the account from the server, so access changed in Settings reaches a HRIS that is already open */
   refresh:async()=>{
     const{data,error}=await sb.auth.getUser();
     if(error&&/bann/i.test(error.message||'')){await sb.auth.signOut();location.replace(redirectTo());return null}
     if(error||!data||!data.user)return null;
     const am=data.user.app_metadata||{};
-    ME.role=['admin','staff','viewer'].includes(am.hris_role)?am.hris_role:'staff';ME.approver=am.approver||'';ME.access=am.hris_access||null;
+    ME.role=['admin','staff','viewer','self'].includes(am.hris_role)?am.hris_role:'staff';ME.approver=am.approver||'';ME.access=am.hris_access||null;ME.employeeId=am.employee_id||'';ME.selfFile=am.self_file||[];
     return user.me();
   },
   signOut,
@@ -230,10 +230,16 @@ const user={
     const{error}=await sb.auth.updateUser({password:next});
     if(error)throw{message:/different|same/i.test(error.message||'')?'Choose a password different from your current one.':error.message};
   },
-  can:async what=>what==='data.write'?ME.role!=='viewer':what==='users.manage'?ME.role==='admin':true,
+  can:async what=>what==='data.write'?!['viewer','self'].includes(ME.role):what==='users.manage'?ME.role==='admin':true,
   /* Settings → User access: list, create, update, password, disable, enable (admins only, checked on the server) */
   admin:async body=>{
     const{data,error}=await sb.functions.invoke('hris-admin',{body});
+    if(error){let m='';try{m=(await error.context.json()).error}catch(e){}throw{message:m||'Could not reach the server. Try again.'}}
+    return data;
+  },
+  /* My Page: the signed-in person's own 201 file and requests (checked on the server by hris-me) */
+  self:async body=>{
+    const{data,error}=await sb.functions.invoke('hris-me',{body});
     if(error){let m='';try{m=(await error.context.json()).error}catch(e){}throw{message:m||'Could not reach the server. Try again.'}}
     return data;
   },

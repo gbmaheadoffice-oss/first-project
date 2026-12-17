@@ -5,6 +5,8 @@
 //   hris_access  per part of the HRIS: { view, edit, sites } (sites: null = all sites, or the sites allowed);
 //                set for "staff"/"viewer"; the role follows from it (no Edit ticked anywhere = viewer)
 //   approver     "HR" | "Owner" | ""  (preselected in the Approve/Decline window)
+//   employee_id  the person's own 201 file, for My Page; self_file: the requests they may file there (hris-me)
+// An account with no part ticked is "self": My Page only. The database rules give it no HRIS records at all.
 // Employee page accounts (hris_role "employee", employee_id = 201 record id) are made from the employee's 201
 // file with the emp_* actions; they are left out of the staff list and cannot be changed with the staff actions.
 // Accounts made before this have no hris_role and count as staff with full access; the database rules read
@@ -23,7 +25,8 @@ const json = (body: unknown, status = 200) =>
 const s = (v: unknown) => (v == null ? "" : String(v).trim());
 
 type Meta = Record<string, unknown>;
-const ROLES = ["admin", "staff", "viewer"];
+const ROLES = ["admin", "staff", "viewer", "self"];
+const KINDS = ["leaves", "overtime", "permits", "trips", "purchases"];
 const APPROVERS = ["", "HR", "Owner"];
 const role = (m: Meta | undefined) => (ROLES.includes(s(m?.hris_role)) ? s(m?.hris_role) : "staff");
 const PARTS = ["approvals", "applicants", "employees", "leaves", "attendance", "evaluations", "comms", "da", "payroll", "trips", "purchases"];
@@ -41,14 +44,26 @@ function cleanAccess(a: unknown): Record<string, Part> {
 function accessMeta(r: string, a: unknown) {
   if (r === "admin") return { hris_role: "admin", hris_access: null };
   const acc = cleanAccess(a);
-  return { hris_role: Object.values(acc).some((x) => x.edit) ? "staff" : "viewer", hris_access: acc };
+  const l = Object.values(acc);
+  return { hris_role: l.some((x) => x.edit) ? "staff" : l.some((x) => x.view) ? "viewer" : "self", hris_access: acc };
+}
+// the 201 file the account is linked to; one HRIS account per employee. Not sent (an older page still open) = unchanged
+async function selfMeta(b: Meta, accountId: string): Promise<Meta | string> {
+  if (b.employeeId === undefined) return {};
+  const employee_id = s(b.employeeId);
+  if (!employee_id) return { employee_id: null, self_file: null };
+  const { data: row } = await sb.from("hris_docs").select("id").eq("collection", "employees").eq("id", employee_id).maybeSingle();
+  if (!row) return "That 201 file no longer exists. Choose another employee.";
+  const other = (await all()).find((u) => !isEmp(u) && u.id !== accountId && u.app_metadata?.employee_id === employee_id);
+  if (other) return `That 201 file is already linked to ${other.email}.`;
+  return { employee_id, self_file: KINDS.filter((k) => Array.isArray(b.selfFile) && (b.selfFile as unknown[]).includes(k)) };
 }
 const OFF = "876000h"; // about 100 years: the account cannot sign in
 
 // deno-lint-ignore no-explicit-any
 const view = (u: any) => ({
   id: u.id, email: u.email, name: s(u.user_metadata?.full_name), role: role(u.app_metadata), approver: s(u.app_metadata?.approver),
-  access: u.app_metadata?.hris_access ?? null,
+  access: u.app_metadata?.hris_access ?? null, employeeId: s(u.app_metadata?.employee_id), selfFile: u.app_metadata?.self_file ?? [],
   active: !u.banned_until || new Date(u.banned_until) < new Date(), lastSignIn: u.last_sign_in_at ?? null, createdAt: u.created_at,
 });
 async function all() {
@@ -123,9 +138,11 @@ Deno.serve(async (req) => {
       if (!name) return json({ error: "Enter the person's full name." }, 400);
       if (!goodPassword(password)) return json({ error: "The temporary password needs at least 8 characters." }, 400);
       if (!["admin", "custom"].includes(s(b.role))) return json({ error: "Choose an access level." }, 400);
+      const link = await selfMeta(b, "");
+      if (typeof link === "string") return json({ error: link }, 400);
       const { data, error } = await sb.auth.admin.createUser({
         email, password, email_confirm: true, user_metadata: { full_name: name },
-        app_metadata: { ...accessMeta(s(b.role), b.access), approver: APPROVERS.includes(s(b.approver)) ? s(b.approver) : "" },
+        app_metadata: { ...link, ...accessMeta(s(b.role), b.access), approver: APPROVERS.includes(s(b.approver)) ? s(b.approver) : "" },
       });
       if (error) return json({ error: /already/i.test(error.message) ? "There is already an account with this email." : error.message }, 400);
       await sb.from("hris_profiles").upsert({ id: data.user.id, name, email, updated_at: new Date().toISOString() });
@@ -143,8 +160,10 @@ Deno.serve(async (req) => {
       const r = s(b.role), ap = s(b.approver), name = s(b.name);
       if (!["admin", "custom"].includes(r) || !APPROVERS.includes(ap)) return json({ error: "Choose an access level." }, 400);
       if (r !== "admin" && role(u.app_metadata) === "admin" && !(await admins())) return json({ error: "Keep at least one admin, or nobody can manage access." }, 400);
+      const link = await selfMeta(b, id);
+      if (typeof link === "string") return json({ error: link }, 400);
       const { data, error } = await sb.auth.admin.updateUserById(id, {
-        app_metadata: { ...u.app_metadata, ...accessMeta(r, b.access), approver: ap },
+        app_metadata: { ...u.app_metadata, ...link, ...accessMeta(r, b.access), approver: ap },
         ...(name ? { user_metadata: { ...u.user_metadata, full_name: name } } : {}),
       });
       if (error) throw error;
