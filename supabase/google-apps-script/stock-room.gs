@@ -2,7 +2,9 @@
 // Add it: Extensions > Apps Script > + (next to Files) > Script, name it HRIS, paste, Save. Pick "hrisSetup" next to Run,
 // click Run once, Allow. After that it runs by itself every 5 minutes:
 //   1. items the Custodian released in the HRIS are taken from Stock In (oldest lot first) and written to Stock Out
-//   2. the stock left of every item is sent to the HRIS
+//   2. stock received that was entered in the HRIS (Stock Room page → Add stock) is written to Stock In, the same way as the
+//      inventory app's Add stock (same item codes and lot numbers)
+//   3. the stock left of every item is sent to the HRIS
 // It uses Code.gs's own helpers, column positions and lock, so the app and this file never write at the same time.
 const HRIS_STOCK_URL = 'https://mgmbtqjgcmzeqsbdfnwp.supabase.co/rest/v1/rpc/hris_stock_sync';
 const HRIS_STOCK_KEY = 'sb_publishable_yJcH8EhUDrX8BQs1hDALtA_zwro3XjH'; // public key, the same one the HRIS page uses
@@ -19,12 +21,13 @@ function hrisSync() {
   const done = withLock_(() => {
     try { syncRequests_(); } catch (e) { console.warn('Requests: ' + e); }
     hrisHideCopies_(job.copies);
+    const added = (job.adds || []).map(hrisAdd_);
     const out = job.jobs.map(hrisDeduct_);
-    if (out.length) { SpreadsheetApp.flush(); refreshMaster_(); }
-    return { done: out, items: hrisItems_() };
+    if (out.length || added.length) { SpreadsheetApp.flush(); refreshMaster_(); }
+    return { done: out, added: added, items: hrisItems_() };
   });
-  const res = hrisCall_({ items: done.items, done: done.done });
-  console.log('HRIS: ' + done.items.length + ' items sent, ' + done.done.length + ' release(s) processed, ' + res.saved + ' saved');
+  const res = hrisCall_({ items: done.items, done: done.done, added: done.added });
+  console.log('HRIS: ' + done.items.length + ' items sent, ' + done.added.length + ' stock-in(s) and ' + done.done.length + ' release(s) processed, ' + res.saved + ' saved');
 }
 
 function hrisCall_(body) {
@@ -44,6 +47,22 @@ function hrisItems_() {
     m.left = r4_(m.left + Math.max(0, num_(r[SI.REMAINING]) || 0));
   });
   return Object.keys(map).sort().map(k => map[k]);
+}
+
+// Stock received, entered in the HRIS. The same row as the inventory app's Add stock (addStock in Code.gs), with the HRIS
+// user in "By" plus a tag of the HRIS record, so a run that stops halfway never adds the same stock twice.
+function hrisAdd_(a) {
+  try {
+    const tag = '#' + String(a.id).slice(-8), sh = sheet_(SH.STOCK_IN), width = HEADERS[SH.STOCK_IN].length;
+    const had = rows_(sh, width).find(r => String(r[SI.BY]).indexOf(tag) > -1);
+    if (had) return { id: a.id, lot: String(had[SI.LOT]), code: String(had[SI.CODE]) };
+    const desc = clean_(a.item), unit = clean_(a.unit), supplier = clean_(a.supplier), qty = r4_(Number(a.qty)), price = Number(a.price), date = parseDate_(a.date);
+    if (!desc || !unit || !supplier || !(qty > 0) || isNaN(price) || price < 0 || !date) return { id: a.id, error: 'Some details are missing or not valid.' };
+    const code = itemCode_(desc, unit, price, supplier, true), lotId = nextLotId_(sh);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, width).setValues([[lotId, new Date(), date, code.code, desc, qty, qty, unit, price, supplier,
+      clean_(a.po), clean_(a.invoice), (clean_(a.by) || 'HRIS') + ' via HRIS ' + tag]]);
+    return { id: a.id, lot: lotId, code: code.code, isNew: code.isNew };
+  } catch (e) { return { id: a.id, error: String(e && e.message || e).slice(0, 200) }; }
 }
 
 // Deducts one release. An item already in Stock Out for this withdrawal (issued in the inventory app, or an earlier run

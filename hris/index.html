@@ -708,8 +708,8 @@ const susDays=label=>{const r=/^(\d+) Days/.exec(label||'');return r?+r[1]:0};
 function susEnd(from,days){let d=from,k=1;while(parse(d).getDay()===0)d=addDays(d,1);const start=d;while(k<days){d=addDays(d,1);if(parse(d).getDay()!==0)k++}return{from:start,to:d,resume:nextWorkday(d)}}
 
 /* ---------------- state + storage ---------------- */
-const COLS=['employees','leaves','permits','overtime','memos','attendance','applicants','clientevals','evalinvites','grievances','timekeep','trips','purchases','withdrawals'];
-const S={employees:[],leaves:[],permits:[],overtime:[],memos:[],attendance:[],applicants:[],clientevals:[],evalinvites:[],grievances:[],timekeep:[],trips:[],purchases:[],withdrawals:[]};
+const COLS=['employees','leaves','permits','overtime','memos','attendance','applicants','clientevals','evalinvites','grievances','timekeep','trips','purchases','withdrawals','stockins'];
+const S={employees:[],leaves:[],permits:[],overtime:[],memos:[],attendance:[],applicants:[],clientevals:[],evalinvites:[],grievances:[],timekeep:[],trips:[],purchases:[],withdrawals:[],stockins:[]};
 let EMP={};
 let DB=null,USER=null,MEID=null,MODE='loading',ASSETS=null,DEMO=false;const UPL={};
 let ME={role:'',approver:'',access:null}; // the signed-in account's access (Settings → User access)
@@ -720,7 +720,7 @@ let ME={role:'',approver:'',access:null}; // the signed-in account's access (Set
 // ones without Edit. The database stops view-only accounts from changing records; the rest is applied here.
 const PARTS={approvals:'Approvals',applicants:'Applicants',employees:'201 Files',leaves:'Leave Management',attendance:'Attendance',evaluations:'Evaluations & Regularization',comms:'Company Communications',da:'DA & Grievances',payroll:'Payroll',trips:'Trip Tickets',purchases:'Purchase Requisitions',withdrawals:'Withdrawals'};
 const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stock:'withdrawals',settings:'admin'};
-const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals'};
+const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stockins:'withdrawals'};
 const acc=p=>{
   if(ME.role==='admin')return{view:true,edit:true,sites:null};
   if(p==='admin')return{view:false,edit:false,sites:null};
@@ -1220,7 +1220,8 @@ function stkList(){
 VIEWS.stock=function(){
   const f=UI.stk;
   let h=ph('Stock Room',`What is left of each item in the Stock Room Inventory sheet. The sheet sends its counts every 5 minutes${stkWhen()?`; they last changed on <b>${esc(stkWhen())}</b>`:''}. Items released in Withdrawals are taken off right away.`,
-    stockOn()?`<button class="btn ghost" data-act="stk-xlsx">${ic('download')}Download Excel</button>`:'');
+    (canEdit('withdrawals')?`<button class="btn" data-act="stk-add" data-write>${ic('plus')}Add stock</button>`:'')+(stockOn()?`<button class="btn ghost" data-act="stk-xlsx">${ic('download')}Download Excel</button>`:''));
+  h+=stkAddsCard();
   if(!stockOn())return h+emptyBlock('No stock counts yet','The Stock Room Inventory sheet has not sent its counts. Check its HRIS script (Extensions → Apps Script → Executions).');
   const{all,list}=stkList(),n=s=>all.filter(x=>stkState(x.now)===s).length;
   h+=fbtnsHtml('stk.tab','Show items',[['All',all.length,'box',''],['In stock',n('In stock'),'check','ok'],['Low',n('Low'),'alert','warn',`Low (${STK_LOW} or fewer)`],['Out of stock',n('Out of stock'),'x','bad']],f.tab);
@@ -1230,6 +1231,45 @@ VIEWS.stock=function(){
   h+=`<div class="tw"><table class="tbl" style="min-width:520px"><thead><tr><th>Item</th><th>Unit</th><th class="r">Left</th><th>Status</th></tr></thead><tbody>${list.map(x=>`<tr><td class="nm" style="overflow-wrap:anywhere">${esc(x.item)}</td><td>${esc(x.unit||'—')}</td><td class="r num"><b>${stkQty(x.now)}</b>${x.now!==x.left?`<div class="sub">${stkQty(x.left)} in the sheet, rest waiting to be deducted</div>`:''}</td><td>${chip(stkState(x.now))}</td></tr>`).join('')}</tbody></table></div>`;
   return h+`<p class="help" style="margin:10px 0 0">${list.length} of ${all.length} items. To add stock or correct a count, use the Stock Room Inventory sheet.</p></section>`;
 };
+/* Add stock (user, 2026-12-19: the custodians add stock received). Saved as a stockins record (status Waiting); the sheet's
+   script writes it to Stock In like the inventory app's Add stock (same item codes and lot numbers) within about 5 minutes,
+   then the record shows Added with its lot, or Failed with the reason. */
+const STK_ST={Waiting:['warn','To the sheet within 5 min'],Added:['ok','Added to the sheet'],Failed:['bad','Not added'],Cancelled:['','Cancelled']};
+function stkAddsCard(){
+  const L=[...S.stockins].sort((a,b)=>(b.at||'')<(a.at||'')?-1:1).slice(0,15);if(!L.length)return'';
+  return`<section class="card" style="margin-bottom:14px"><h3 style="margin:0 0 8px;font-size:16px">Stock added in the HRIS</h3><div class="tw"><table class="tbl" style="min-width:760px"><thead><tr><th>Date received</th><th>Item</th><th class="r">Qty</th><th>Supplier</th><th>Added by</th><th>Status</th><th></th></tr></thead><tbody>${L.map(r=>{const st=STK_ST[r.status]||['',r.status];
+    return`<tr><td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td class="nm" style="overflow-wrap:anywhere">${esc(r.item)}<div class="sub">${peso(r.price)} per ${esc(r.unit)}${r.po?` · PO ${esc(r.po)}`:''}${r.invoice?` · Invoice ${esc(r.invoice)}`:''}</div></td><td class="r num">${stkQty(r.qty)} ${esc(r.unit)}</td><td>${esc(r.supplier)}</td><td>${esc(r.byName||'')}<div class="sub">${fmtDT(r.at)}</div></td>
+      <td><span class="chip ${st[0]}">${st[1]}</span>${r.sheet&&r.sheet.lot?`<div class="sub">Lot ${esc(r.sheet.lot)} · ${esc(r.sheet.code||'')}${r.sheet.isNew?' (new item code)':''}</div>`:''}${r.sheet&&r.sheet.error?`<div class="sub" style="color:var(--bad)">${esc(r.sheet.error)}</div>`:''}</td>
+      <td>${r.status==='Waiting'&&canEdit('withdrawals')?`<button class="btn sm ghost" data-act="stk-cancel" data-id="${r.id}" data-write>Cancel</button>`:''}</td></tr>`}).join('')}</tbody></table></div></section>`;
+}
+function stkAddForm(){
+  if(!canEdit('withdrawals'))return;
+  const names=[...new Set((STOCK.items||[]).map(x=>x.item))].sort((a,b)=>String(a).localeCompare(String(b))),units=[...new Set((STOCK.items||[]).map(x=>x.unit).filter(Boolean))].sort();
+  openModal({title:'Add stock',submitLabel:'Add stock',submitClass:'ok',
+    body:`<p style="margin:0 0 12px">For stock received in the stock room. It is written to the <b>Stock In</b> tab of the Stock Room Inventory sheet within about 5 minutes, with the sheet's own item code and lot number.</p>
+      <datalist id="sa-names">${names.map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist><datalist id="sa-units">${units.map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>
+      <div class="fg">${field({id:'sa-date',name:'date',label:'Date received',type:'date',req:1,value:today()})}
+      ${field({id:'sa-item',name:'item',label:'Item (description)',req:1,full:1,attrs:'list="sa-names" autocomplete="off" maxlength="200"',help:'Type to pick an item already in the sheet, or type a new one. Spell it the same way as in the sheet so it is counted as the same item.'})}
+      ${field({id:'sa-qty',name:'qty',label:'Quantity',type:'number',req:1,attrs:'min="0" step="any"'})}
+      ${field({id:'sa-unit',name:'unit',label:'Unit',req:1,attrs:'list="sa-units" autocomplete="off" maxlength="40"',help:'For example pcs, ream, box, pack(x4).'})}
+      ${field({id:'sa-price',name:'price',label:'Unit price (₱)',type:'number',req:1,value:'0',attrs:'min="0" step="any"'})}
+      ${field({id:'sa-sup',name:'supplier',label:'Supplier',req:1,attrs:'maxlength="120"'})}
+      ${field({id:'sa-po',name:'po',label:'PO number (optional)',attrs:'maxlength="60"'})}
+      ${field({id:'sa-inv',name:'invoice',label:'Invoice number (optional)',attrs:'maxlength="60"'})}</div>`,
+    onOpen:f=>{f.item.addEventListener('change',()=>{const m=(STOCK.items||[]).filter(x=>stockN(x.item)===stockN(f.item.value));if(m.length===1&&!f.unit.value)f.unit.value=m[0].unit})},
+    onSubmit:async(fd,f)=>{
+      const g=k=>String(fd.get(k)||'').trim(),qty=Number(fd.get('qty')),price=Number(fd.get('price'));
+      if(!(qty>0)){setErr(f.querySelector('#sa-qty'),'Type a quantity greater than 0.');return false}
+      if(!(price>=0)||g('price')===''){setErr(f.querySelector('#sa-price'),'Type the unit price (0 if none).');return false}
+      const o={id:uid(),date:g('date'),item:g('item').replace(/\s+/g,' '),unit:g('unit'),qty:Math.round(qty*1e4)/1e4,price:Math.round(price*100)/100,supplier:g('supplier'),po:g('po'),invoice:g('invoice'),
+        by:MEID,byName:ME.name||ME.email||'',at:new Date().toISOString(),status:'Waiting'};
+      await save('stockins',o);toast(`${o.qty} ${o.unit} of ${o.item} will be added to the sheet within about 5 minutes.`);
+    }});
+}
+async function stkCancel(id){
+  const r=S.stockins.find(x=>x.id===id);if(!r||r.status!=='Waiting')return toast('This was already sent to the sheet.',{kind:'bad'});
+  await save('stockins',{...clone(r),status:'Cancelled',cancelledBy:MEID,cancelledAt:new Date().toISOString()});toast('Cancelled. Nothing is added to the sheet.');
+}
 async function stkXlsx(){
   const{list}=stkList();if(!list.length){toast('There are no items to download.',{kind:'bad'});return}
   const dl=window.claude&&typeof window.claude.use==='function'?await window.claude.use('downloads').catch(()=>null):null;
@@ -5941,7 +5981,7 @@ const ACT={
   'apr-decide':(el,id,k)=>decide(id,k),
   'apr-xlsx':()=>aprXlsxForm(),
   'off-decide':(el,id,k)=>decideOffice(id,k),
-  'off-xlsx':(el,id,k)=>offXlsx(k),'stk-xlsx':()=>stkXlsx(),
+  'off-xlsx':(el,id,k)=>offXlsx(k),'stk-xlsx':()=>stkXlsx(),'stk-add':()=>stkAddForm(),'stk-cancel':(el,id)=>stkCancel(id),
   'view-trip':(el,id)=>viewOffice('trips',id),
   'view-purch':(el,id)=>viewOffice('purchases',id),
   'view-wdr':(el,id)=>viewOffice('withdrawals',id),
