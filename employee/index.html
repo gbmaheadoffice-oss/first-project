@@ -107,7 +107,8 @@ dialog::backdrop{background:var(--scrim)}
 (function(){
 "use strict";
 const CFG=window.HRIS_CONFIG;
-const sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true}});
+// own sign-in slot in the browser, so signing in here never signs HR out of the HRIS (same website) or the other way round
+const sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'gbma-employee-page-auth'}});
 const app=document.getElementById('app'),dlg=document.getElementById('dlg');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -138,12 +139,13 @@ function showLogin(note){
   f.onsubmit=async ev=>{ev.preventDefault();
     const no=f.empNo.value.trim(),pw=f.password.value;
     if(!no||!pw)return showLogin({kind:'bad',text:'Enter your Employee ID and password.'});
+    if(no.includes('@'))return showLogin({kind:'bad',text:'Type your Employee ID (for example GBMA04-26-042), not an email. HRIS staff sign in at the HRIS, not here.'});
     const b=f.querySelector('[type=submit]');b.disabled=true;b.textContent='Signing in…';
     try{
       const r=await call({action:'who',empNo:no});
-      if(!r||!r.email)return showLogin({kind:'bad',text:'Wrong Employee ID or password.'});
+      if(!r||!r.email)return showLogin({kind:'bad',text:'Wrong Employee ID or password. Type the password exactly as HR gave it, with the same capital letters and dashes.'});
       const{error}=await sb.auth.signInWithPassword({email:r.email,password:pw});
-      if(error)return showLogin({kind:'bad',text:/bann/i.test(error.message)?'Your account is turned off. Please contact GBMA HR.':/rate|many/i.test(error.message)?'Too many tries. Wait a few minutes and try again.':'Wrong Employee ID or password.'});
+      if(error)return showLogin({kind:'bad',text:/bann/i.test(error.message)?'Your account is turned off. Please contact GBMA HR.':/rate|many/i.test(error.message)?'Too many tries. Wait a few minutes and try again.':'Wrong Employee ID or password. Type the password exactly as HR gave it, with the same capital letters and dashes.'});
       load();
     }catch(e){if(!e.handled)showLogin({kind:'bad',text:e.message})}
   };
