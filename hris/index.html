@@ -600,7 +600,7 @@ const sortName=(a,b)=>(a.lastName||'').localeCompare(b.lastName||'')||(a.firstNa
 
 /* ---------------- reference data ---------------- */
 const DEPTS=['Human Resources','Recruitment','Operations','Admin','Payroll','Management','Site Operations','Warehouse','Quality Control','Maintenance','Admin & Logistics','Sales & Accounts'];
-const CLIENTS=['Head Office','Tae Sung Philippines Co. Inc.','Jaskin Cosmeceutical Products','Jaskin Procare Solutions Inc.','Hancom SPI, Inc','Semper Meridiem True Commodities OPC','Rowell Lithography & Metal Closure, Inc.','Newly Ever Rise Electronics','Chiyoda Integre (Philippines) Corporation','Streamline2000 Trading OPC','CCB Integrated Solutions Inc.','Sanno Philippines Manufacturing Corporation','WALL-E Cebu Trading OPC','Gensan True Commodities','Paintplas Corporation','Motobrew Foods Inc.','WALL-E Cebu Trading OPC: Yard 1','WALL-E Cebu Trading OPC: Nanoo'];
+const CLIENTS=['Head Office','Tae Sung Philippines Co. Inc.','Jaskin Cosmeceutical Products','Jaskin Procare Solutions Inc.','Hancom SPI, Inc','Semper Meridiem True Commodities OPC','Rowell Lithography & Metal Closure, Inc.','Newly Ever Rise Electronics','Chiyoda Integre (Philippines) Corporation','Streamline2000 Trading OPC','CCB Integrated Solutions Inc.','Sanno Philippines Manufacturing Corporation','Gensan True Commodities','Paintplas Corporation','Motobrew Foods Inc.','WALL-E Cebu Trading OPC: Yard 1','WALL-E Cebu Trading OPC: Nanoo','Semper Meridiem True Commodities OPC: Carmona','Semper Meridiem True Commodities OPC: Paco Manila'];
 const FILE_TYPES={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif'};
 const EMP_TYPES=['Probationary','Regular','Contractual','Project-based'];
 const EMP_STATUS=['Active','Separated','Blocklisted'];
@@ -618,7 +618,7 @@ const docApplies=(e,k)=>!DOC_COND[k]||DOC_COND[k](e);
 const docsFor=e=>DOCS.filter(([k])=>docApplies(e,k));
 const docTotal=e=>docsFor(e).length;
 /* ID number: SITE code + month hired + 2-digit year hired + overall employee sequence, e.g. SANNO-10-26-0002 */
-const SITE_CODES={'Head Office':'GBMA','Tae Sung Philippines Co. Inc.':'TAESUNG','Jaskin Cosmeceutical Products':'JASKINCP','Jaskin Procare Solutions Inc.':'JASKINPS','Hancom SPI, Inc':'HANCOM','Semper Meridiem True Commodities OPC':'SEMPER','Rowell Lithography & Metal Closure, Inc.':'ROWELL','Newly Ever Rise Electronics':'NER','Chiyoda Integre (Philippines) Corporation':'CHIYODA','Streamline2000 Trading OPC':'STREAMLINE','CCB Integrated Solutions Inc.':'CCB','Sanno Philippines Manufacturing Corporation':'SANNO','WALL-E Cebu Trading OPC':'WALLE','WALL-E Cebu Trading OPC: Yard 1':'WALLE','WALL-E Cebu Trading OPC: Nanoo':'WALLE','Gensan True Commodities':'GENSAN','Paintplas Corporation':'PAINTPLAS'};
+const SITE_CODES={'Head Office':'GBMA','Tae Sung Philippines Co. Inc.':'TAESUNG','Jaskin Cosmeceutical Products':'JASKINCP','Jaskin Procare Solutions Inc.':'JASKINPS','Hancom SPI, Inc':'HANCOM','Semper Meridiem True Commodities OPC':'SEMPER','Semper Meridiem True Commodities OPC: Carmona':'SEMPER','Semper Meridiem True Commodities OPC: Paco Manila':'SEMPER','Rowell Lithography & Metal Closure, Inc.':'ROWELL','Newly Ever Rise Electronics':'NER','Chiyoda Integre (Philippines) Corporation':'CHIYODA','Streamline2000 Trading OPC':'STREAMLINE','CCB Integrated Solutions Inc.':'CCB','Sanno Philippines Manufacturing Corporation':'SANNO','WALL-E Cebu Trading OPC':'WALLE','WALL-E Cebu Trading OPC: Yard 1':'WALLE','WALL-E Cebu Trading OPC: Nanoo':'WALLE','Gensan True Commodities':'GENSAN','Paintplas Corporation':'PAINTPLAS'};
 const siteCode=c=>SITE_CODES[c]||String(c||'GBMA').replace(/[^A-Za-z0-9]/g,'').slice(0,8).toUpperCase()||'GBMA';
 const ID_RE=/^[A-Z0-9]+-\d{2}-\d{2}-(\d{4})$/;
 function nextSeq(selfId){let max=0;S.employees.forEach(e=>{if(e.id===selfId)return;const m=ID_RE.exec(e.empNo||'');if(m)max=Math.max(max,+m[1])});return Math.max(max,S.employees.filter(e=>e.id!==selfId).length)+1}
@@ -4053,7 +4053,7 @@ function impPick(v,list){
   return list.find(x=>impKey(x)===k)||(k.length>=3&&list.find(x=>impKey(x).startsWith(k)))||(k.length>=4&&list.find(x=>impKey(x).includes(k)))||null;
 }
 /* Short names GBMA uses for a client, besides its full name and site code */
-const IMP_CLIENT={NERE:'Newly Ever Rise Electronics',NEWLYEVERISE:'Newly Ever Rise Electronics',PPCORP:'Paintplas Corporation',MOTOBREW:'Motobrew Foods Inc.',MOTOBREWFOODS:'Motobrew Foods Inc.',MOTOBREWFOODSINC:'Motobrew Foods Inc.',WALLEYARD1:'WALL-E Cebu Trading OPC: Yard 1',WALLENANOO:'WALL-E Cebu Trading OPC: Nanoo'};
+const IMP_CLIENT={NERE:'Newly Ever Rise Electronics',NEWLYEVERISE:'Newly Ever Rise Electronics',PPCORP:'Paintplas Corporation',MOTOBREW:'Motobrew Foods Inc.',MOTOBREWFOODS:'Motobrew Foods Inc.',MOTOBREWFOODSINC:'Motobrew Foods Inc.',WALLEYARD1:'WALL-E Cebu Trading OPC: Yard 1',WALLENANOO:'WALL-E Cebu Trading OPC: Nanoo',SMTCCARMONA:'Semper Meridiem True Commodities OPC: Carmona',SMTCPACOMANILA:'Semper Meridiem True Commodities OPC: Paco Manila',SMTCPACO:'Semper Meridiem True Commodities OPC: Paco Manila'};
 function impClient(v){
   const k=impKey(v);if(!k)return'';if(IMP_CLIENT[k])return IMP_CLIENT[k];
   return CLIENTS.find(c=>impKey(c)===k||impKey(siteCode(c))===k)||(k.length>=4&&CLIENTS.find(c=>impKey(c).startsWith(k)))||null;
