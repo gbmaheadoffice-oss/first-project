@@ -3450,8 +3450,25 @@ VIEWS.settings=function(){
         ${u.id===MEID?'':`<button class="btn sm ${u.active?'ghost':''}" data-act="user-onoff" data-id="${u.id}">${u.active?'Turn off':'Turn on'}</button>`}</td></tr>`).join('')}
     </tbody></table></div></section>
     <p class="help">Give each person their email and temporary password yourself. After signing in they can change it themselves under their profile picture (top right) → My account. Turned-off accounts cannot sign in, and their past work keeps their name.</p>`;
+  h+=`<section class="card" style="margin-top:16px"><div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0 0 4px;font-size:16px">Employee Page</h3><p class="help" style="margin:0">What deployed employees see at ${esc(EMP_PAGE)}, for everyone: <b>${esc(epNames(epDefault()))}</b>. To change it for one employee, open their 201 file → Employee page account.</p></div><button class="btn sm ghost" data-act="ep-default">${ic('edit')}Change</button></div></section>`;
   return h;
 };
+/* Employee Page (/employee/): what deployed employees see and may file. The default for everyone is config/employeepage;
+   one employee can have their own list (their 201 file → Employee page account). Both are saved through hris-admin,
+   and the server function hris-me sends the employee only those parts. */
+const EP_PARTS=[['memos','Memos','read and acknowledge memos'],['leaves','Leaves','status of their leave requests'],['permits','Permits to work','status of their permits to work'],['overtime','Overtime','status of their overtime requests'],
+  ['profile','My 201 details','their own 201 file: employment, pay, personal details, government IDs, requirements'],['credits','Leave credits','leave credits left'],
+  ['file_leaves','File leave','in the page itself; goes to HR, then the Owner'],['file_overtime','File overtime','in the page itself; goes to HR, then the Owner'],['file_permits','File permit to work','in the page itself, after a leave']];
+const EP_DEFAULT=['memos','leaves','permits','overtime'];
+let EMPPAGE=null;
+const epDefault=()=>EMPPAGE&&Array.isArray(EMPPAGE.parts)?EMPPAGE.parts:EP_DEFAULT;
+const epNames=p=>EP_PARTS.filter(x=>p.includes(x[0])).map(x=>x[1]).join(', ')||'nothing';
+const epChecks=p=>`<div style="display:grid;gap:8px">${EP_PARTS.map(([k,l,h])=>`<label class="ck"><input type="checkbox" name="ep" value="${k}" ${p.includes(k)?'checked':''}> <span><b>${l}</b> <span class="sub" style="display:inline">· ${h}</span></span></label>`).join('')}</div>`;
+function epDefaultForm(){
+  openModal({title:'What employees see on the Employee Page',submitLabel:'Save',
+    body:`<p style="margin:0 0 12px">For every employee page account, except employees you gave their own setting in their 201 file.</p>`+epChecks(epDefault()),
+    onSubmit:async(fd,f)=>{try{const r=await USER.admin({action:'emppage_default',parts:fd.getAll('ep')});EMPPAGE={...(EMPPAGE||{}),parts:r.parts};toast('Saved. Employees see the change the next time their page loads.');renderView()}catch(e){return myErr(f,e)}}});
+}
 // My Page: the account's own 201 file and the requests the person may file for themselves
 const SELF_KINDS={leaves:'Leave',overtime:'Overtime',permits:'Permit to Work',trips:'Trip Ticket',purchases:'Purchase Requisition',withdrawals:'Withdrawal'};
 const selfSummary=u=>u.employeeId?`<div class="sub"><b style="color:var(--ink)">My Page</b>: ${esc(fullName(EMP[u.employeeId]))} · ${(u.selfFile||[]).length?'can file '+Object.keys(SELF_KINDS).filter(k=>u.selfFile.includes(k)).map(k=>SELF_KINDS[k]).join(', '):'view only'}</div>`:'';
@@ -5518,9 +5535,9 @@ function empAcctSection(e,box){
   const a=EACCT[e.id];
   const sec=document.createElement('section');sec.className='sect';sec.id='dr-acct';
   sec.innerHTML=`<h4>Employee page account</h4>`+(a===undefined?`<p class="help" style="color:var(--muted)">Checking…</p>`
-    :a===null?`<p class="help" style="margin:0 0 8px">No account yet. With an account, ${esc(e.firstName||'the employee')} can see the status of their leave, permit to work and overtime requests, and read and acknowledge memos at <b>${esc(EMP_PAGE)}</b>.</p><button type="button" class="btn sm" id="ea-new">${ic('plus')}Create account</button>`
-    :`<dl class="kv"><div><dt>Sign-in</dt><dd>ID number <b>${esc(e.empNo)}</b> at ${esc(EMP_PAGE)}</dd></div><div><dt>Account</dt><dd>${a.active?`<span class="chip ok">${ic('check')}Active</span>`:`<span class="chip bad">Turned off</span>`}${a.mustChange?' <span class="chip warn">Temporary password not yet changed</span>':''}</dd></div><div><dt>Last sign-in</dt><dd>${a.lastSignIn?fmtTs(a.lastSignIn):'Never'}</dd></div></dl>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn sm ghost" id="ea-pw">Set a new password</button>${a.active?`<button type="button" class="btn sm bad-ghost" id="ea-off">Turn off</button>`:`<button type="button" class="btn sm ghost" id="ea-on">Turn on</button>`}</div>`);
+    :a===null?`<p class="help" style="margin:0 0 8px">No account yet. With an account, ${esc(e.firstName||'the employee')} can sign in at <b>${esc(EMP_PAGE)}</b> and see: ${esc(epNames(epDefault()))}.</p><button type="button" class="btn sm" id="ea-new">${ic('plus')}Create account</button>`
+    :`<dl class="kv"><div><dt>Sign-in</dt><dd>ID number <b>${esc(e.empNo)}</b> at ${esc(EMP_PAGE)}</dd></div><div><dt>Account</dt><dd>${a.active?`<span class="chip ok">${ic('check')}Active</span>`:`<span class="chip bad">Turned off</span>`}${a.mustChange?' <span class="chip warn">Temporary password not yet changed</span>':''}</dd></div><div><dt>Last sign-in</dt><dd>${a.lastSignIn?fmtTs(a.lastSignIn):'Never'}</dd></div><div style="grid-column:1/-1"><dt>Can see</dt><dd>${esc(epNames(a.parts||epDefault()))}${a.parts?' <span class="chip info">Own setting</span>':' <span class="sub" style="display:inline">(the default for everyone)</span>'}</dd></div></dl>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn sm ghost" id="ea-parts">${ic('edit')}What they see</button><button type="button" class="btn sm ghost" id="ea-pw">Set a new password</button>${a.active?`<button type="button" class="btn sm bad-ghost" id="ea-off">Turn off</button>`:`<button type="button" class="btn sm ghost" id="ea-on">Turn on</button>`}</div>`);
   box.appendChild(sec);
   if(a===undefined)USER.admin({action:'emp_get',employeeId:e.id}).then(r=>{EACCT[e.id]=r.account||null;if(drawerEmp===e.id&&DR.open)renderDrawer()},err=>{sec.querySelector('.help').textContent='Could not check the account: '+err.message});
   const on=(s,fn)=>{const b=sec.querySelector(s);if(b)b.onclick=fn};
@@ -5531,6 +5548,10 @@ function empAcctSection(e,box){
     onSubmit:async(fd,f)=>{const pw=String(fd.get('password')||'');const r=await call({action:make?'emp_create':'emp_password',password:pw},f);if(r===false)return false;
       const txt=`GBMA Employee Page\n${EMP_PAGE}\nEmployee ID: ${e.empNo}\nTemporary password: ${pw}\nYou will be asked to choose your own password when you sign in.`;
       try{await navigator.clipboard.writeText(txt);toast('Done. The sign-in details are copied: paste them in a message to the employee.')}catch(err){toast(`Done. Give the employee: ID ${e.empNo}, password ${pw}.`)}}});
+  on('#ea-parts',()=>openModal({title:'What this employee sees',submitLabel:'Save',
+    body:`<p style="margin:0 0 12px">For <b>${esc(fullName(e))}</b> on the Employee Page.</p><div style="display:grid;gap:8px;margin-bottom:14px"><label class="ck"><input type="radio" name="mode" value="def" ${a.parts?'':'checked'}> <span>Use the default for everyone <span class="sub" style="display:inline">(${esc(epNames(epDefault()))})</span></span></label><label class="ck"><input type="radio" name="mode" value="own" ${a.parts?'checked':''}> <span>Choose for this employee</span></label></div>`+epChecks(a.parts||epDefault()),
+    onOpen:f=>{const sync=()=>{const own=f.querySelector('[name=mode]:checked').value==='own';f.querySelectorAll('[name=ep]').forEach(x=>x.disabled=!own)};f.addEventListener('change',sync);sync()},
+    onSubmit:async(fd,f)=>{const r=await call({action:'emp_parts',parts:fd.get('mode')==='own'?fd.getAll('ep'):null},f);if(r===false)return false;toast('Saved. The employee sees the change the next time their page loads.')}}));
   on('#ea-new',()=>pwModal(true));on('#ea-pw',()=>pwModal(false));
   on('#ea-off',()=>confirmBox('Turn off this account?',`<b>${esc(fullName(e))}</b> can no longer sign in to the employee page. You can turn it on again later.`,'Turn off',async()=>{if(await call({action:'emp_disable'})!==false)toast('Employee page account turned off.')}));
   on('#ea-on',async()=>{if(await call({action:'emp_enable'})!==false)toast('Employee page account turned on.')});
@@ -5839,7 +5860,7 @@ const ACT={
   'me-settings':()=>{meMenu(false);go('settings')},
   'me-account':()=>{meMenu(false);myAccount()},
   'me-signout':()=>{meMenu(false);confirmBox('Sign out?',`You are signed in as <b>${esc(ME.email)}</b>.`,'Sign out',()=>USER.signOut())},
-  'my-file':(el,id)=>myFile(id),'my-open':(el,id)=>myOpenFile(id),'my-memo':(el,id)=>myMemo(id),'my-tab':(el,id)=>{MYTAB=id;renderView()},'my-reload':()=>{MYD=null;MYERR='';renderView()},
+  'ep-default':()=>epDefaultForm(),'my-file':(el,id)=>myFile(id),'my-open':(el,id)=>myOpenFile(id),'my-memo':(el,id)=>myMemo(id),'my-tab':(el,id)=>{MYTAB=id;renderView()},'my-reload':()=>{MYD=null;MYERR='';renderView()},
   'user-add':()=>userForm(),
   'user-edit':(el,id)=>userForm(id),
   'user-pass':(el,id)=>userPass(id),
@@ -5965,6 +5986,7 @@ async function init(){
     DB=db;MODE='db';const got=new Set();
     $('#syncdot').classList.add('live');$('#synctext').textContent='Records are saved and shared with your HR team.';
     db.doc('config/attendance').onSnapshot(s=>{const d=s.exists?s.data():null;ATTSET={...ATT_DEF,...(d||{})};if(MODE==='db')refresh()},()=>{});
+    db.doc('config/employeepage').onSnapshot(s=>{EMPPAGE=(s.exists&&s.data())||null;if(MODE==='db'&&(route==='settings'||route==='employees'))refresh()},()=>{});
     db.doc('config/applabels').onSnapshot(s=>{APPLBL=(s.exists&&s.data())||{options:[]};if(MODE==='db'&&route==='applicants')refresh()},()=>{});
     db.doc('config/app').onSnapshot(s=>{const was=DEMO;DEMO=!!(s.exists&&s.data()&&s.data().demo);const bar=$('#demobar');bar.hidden=!DEMO;
       if(DEMO)bar.innerHTML=`${ic('info')}<span><b>Demo system.</b> Every employee, client record, ID, bank number and document here is fictional sample data for review only.${document.body.classList.contains('ro')?' You are viewing it read-only.':''}</span>`;

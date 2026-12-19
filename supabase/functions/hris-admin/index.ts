@@ -82,7 +82,11 @@ const isEmp = (u: any) => u?.app_metadata?.hris_role === "employee";
 const empEmail = (empId: string) => `emp.${empId.toLowerCase().replace(/[^a-z0-9]/g, "")}@employees.gbma.local`;
 // deno-lint-ignore no-explicit-any
 const empView = (u: any) => u ? ({ id: u.id, active: !u.banned_until || new Date(u.banned_until) < new Date(), lastSignIn: u.last_sign_in_at ?? null,
-  createdAt: u.created_at, mustChange: u.app_metadata?.must_change === true }) : null;
+  createdAt: u.created_at, mustChange: u.app_metadata?.must_change === true, parts: Array.isArray(u.app_metadata?.emp_parts) ? u.app_metadata.emp_parts : null }) : null;
+// what employee page accounts may see (hris-me reads them): the default for everyone in config/employeepage, or one
+// employee's own list in app_metadata.emp_parts (null = the default)
+const EMP_PARTS = ["memos", "leaves", "permits", "overtime", "profile", "credits", "file_leaves", "file_overtime", "file_permits"];
+const cleanParts = (p: unknown) => EMP_PARTS.filter((k) => Array.isArray(p) && p.includes(k));
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -97,6 +101,12 @@ Deno.serve(async (req) => {
   const action = s(b.action), id = s(b.id);
   try {
     if (action === "list") return json({ users: (await all()).filter((u) => !isEmp(u)).map(view) });
+    if (action === "emppage_default") {
+      const parts = cleanParts(b.parts), at = new Date().toISOString();
+      const { error } = await sb.from("hris_docs").upsert({ collection: "config", id: "employeepage", data: { parts, updatedAt: at }, updated_at: at, updated_by: me.user.id });
+      if (error) throw error;
+      return json({ parts });
+    }
 
     if (action.startsWith("emp_")) {
       const empId = s(b.employeeId);
@@ -121,6 +131,12 @@ Deno.serve(async (req) => {
       if (action === "emp_password") {
         if (!goodPassword(password)) return json({ error: "The temporary password needs at least 8 characters." }, 400);
         const { data, error } = await sb.auth.admin.updateUserById(acct.id, { password, app_metadata: { ...acct.app_metadata, must_change: true } });
+        if (error) throw error;
+        return json({ account: empView(data.user) });
+      }
+      if (action === "emp_parts") {
+        const parts = b.parts === null ? null : cleanParts(b.parts);
+        const { data, error } = await sb.auth.admin.updateUserById(acct.id, { app_metadata: { ...acct.app_metadata, emp_parts: parts } });
         if (error) throw error;
         return json({ account: empView(data.user) });
       }

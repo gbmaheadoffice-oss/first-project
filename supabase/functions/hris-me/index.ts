@@ -75,7 +75,73 @@ const memoView = (m: Doc, e: Doc) => ({
 const KINDS = ["leaves", "overtime", "permits", "trips", "purchases", "withdrawals"];
 const STAFF = ["admin", "staff", "viewer", "self"];
 const isStaff = (u: Doc) => STAFF.includes(s(u.app_metadata?.hris_role) || "staff");
-const mayFile = (u: Doc): string[] => isStaff(u) && Array.isArray(u.app_metadata?.self_file) ? KINDS.filter((k) => u.app_metadata.self_file.includes(k)) : [];
+// Employee page accounts: HR chooses what they see. The default for everyone is in config/employeepage (parts);
+// app_metadata.emp_parts on one account replaces it for that employee. file_* = may file that request on the page.
+const EMP_PARTS = ["memos", "leaves", "permits", "overtime", "profile", "credits", "file_leaves", "file_overtime", "file_permits"];
+const EMP_DEFAULT = ["memos", "leaves", "permits", "overtime"];
+async function empParts(u: Doc): Promise<string[]> {
+  let p = u.app_metadata?.emp_parts;
+  if (!Array.isArray(p)) p = (await doc("config", "employeepage"))?.parts;
+  return Array.isArray(p) ? EMP_PARTS.filter((k) => p.includes(k)) : EMP_DEFAULT;
+}
+const mayFile = (u: Doc, parts: string[] = []): string[] =>
+  isStaff(u) ? (Array.isArray(u.app_metadata?.self_file) ? KINDS.filter((k) => u.app_metadata.self_file.includes(k)) : [])
+  : ["leaves", "overtime", "permits"].filter((k) => parts.includes("file_" + k));
+
+// ---------- leave credits, the same rules as the HRIS (hris/index.html, "Leave credits") ----------
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const p2 = (n: number) => String(n).padStart(2, "0");
+const addMonths = (d: string, n: number) => {
+  const [y, m, dd] = d.split("-").map(Number), t = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${t.getUTCFullYear()}-${p2(t.getUTCMonth() + 1)}-${p2(Math.min(dd, last))}`;
+};
+const SIL_TYPES = ["Vacation", "Sick", "Service Incentive"], FIXED: Doc = { "Solo Parent": 5, "Paternity": 7 };
+const creditPool = (e: Doc, type: string) => FIXED[type] ? type : !SIL_TYPES.includes(type) ? null : e.client === OFFICE ? (type === "Sick" ? "Sick" : "Vacation") : "sil";
+function poolUse(e: Doc, lv: Doc[], pool: string, a: string, b: string) {
+  const mine = lv.filter((l) => creditPool(e, s(l.type)) === pool && s(l.from) >= a && s(l.from) < b);
+  return {
+    used: r4(mine.filter((l) => l.status === "Approved").reduce((t, l) => t + (l.creditDays != null ? +l.creditDays : +(l.days || 0)), 0)),
+    pending: mine.filter((l) => l.status === "Pending").reduce((t, l) => t + +(l.days || 0), 0),
+  };
+}
+function silInfo(e: Doc, lv: Doc[], asOf: string): Doc | null {
+  if (!s(e.hireDate)) return null;
+  const first = addMonths(e.hireDate, 12);
+  if (asOf < first) return { pool: "sil", eligible: false, firstAnniv: first };
+  let k = 1; while (addMonths(e.hireDate, 12 * (k + 1)) <= asOf) k++;
+  const anniv = addMonths(e.hireDate, 12 * k), next = addMonths(e.hireDate, 12 * (k + 1));
+  let months = 0; while (months < 12 && addMonths(anniv, months + 1) <= asOf) months++;
+  const { used, pending } = poolUse(e, lv, "sil", anniv, next), earned = r4(5 / 12 * months);
+  return { pool: "sil", eligible: true, anniv, next, months, earned, used, pending, available: r4(earned - used), nextMonth: months < 12 ? addMonths(anniv, months + 1) : null };
+}
+const hoDays = (n: number) => n >= 11 ? 9 : n >= 6 ? 8 : 7;
+const hoRate = (d: number) => Math.floor(d * 100 / 12 + 1e-9) / 100;
+const hoCredit = (d: number, k: number) => k === 12 ? r2(d - 11 * hoRate(d)) : hoRate(d);
+const hoDay = (y: number, k: number) => `${y}-${p2(k)}-${p2(Math.min(30, new Date(Date.UTC(y, k, 0)).getUTCDate()))}`;
+function hoInfo(e: Doc, lv: Doc[], pool: string, asOf: string): Doc {
+  const reg = s(e.regularizedOn);
+  if (!reg || asOf < reg) return { pool, eligible: false, regularizedOn: reg };
+  const st = +reg.slice(8, 10) <= 15 ? reg.slice(0, 7) : addMonths(reg.slice(0, 7) + "-01", 1).slice(0, 7);
+  const Y = +asOf.slice(0, 4), rY = +st.slice(0, 4), rM = +st.slice(5, 7), use = poolUse(e, lv, pool, `${Y}-01-01`, `${Y + 1}-01-01`);
+  if (Y < rY) return { pool, eligible: true, year: Y, earned: 0, ...use, available: r4(-use.used), nextMonth: hoDay(rY, rM) };
+  const days = hoDays(Y - rY + 1), startM = Y === rY ? rM : 1, credits: string[] = [];
+  for (let k = startM; k <= 12; k++) credits.push(hoDay(Y, k));
+  const months = credits.filter((d) => d <= asOf).length;
+  let earned = 0; for (let k = startM; k < startM + months; k++) earned += hoCredit(days, k);
+  earned = r2(earned);
+  return { pool, eligible: true, year: Y, days, earned, ...use, available: r4(earned - use.used), nextMonth: credits.find((d) => d > asOf) ?? null, nextCredit: hoCredit(days, startM + months) };
+}
+function credits(e: Doc, lv: Doc[]) {
+  const t = manila(), Y = +t.slice(0, 4);
+  const fixed = ["Paternity", "Solo Parent"].filter((p) => p === "Paternity" ? e.gender !== "Female" : !!e.soloParent).map((pool) => {
+    const use = poolUse(e, lv, pool, `${Y}-01-01`, `${Y + 1}-01-01`);
+    return { pool, year: Y, earned: FIXED[pool], ...use, available: r4(FIXED[pool] - use.used) };
+  });
+  return e.client === OFFICE ? { office: true, vacation: hoInfo(e, lv, "Vacation", t), sick: hoInfo(e, lv, "Sick", t), fixed }
+    : { office: false, sil: silInfo(e, lv, t), fixed };
+}
 const LEAVE_TYPES = ["Vacation", "Sick", "Emergency", "Personal", "Half Day", "Undertime", "Bereavement", "Maternity", "Paternity", "Solo Parent", "Leave Without Pay"];
 // the person's own 201 file. Left out: evaluations, HR's notes and the full bank account number
 const PROFILE = ["id", "empNo", "biometricId", "firstName", "middleName", "lastName", "suffix", "gender", "birthDate", "birthPlace", "civilStatus", "nationality", "religion",
@@ -212,10 +278,12 @@ Deno.serve(async (req) => {
     const empId = s(u.app_metadata.employee_id);
     const e = await doc("employees", empId);
     if (!e) return json({ error: "Your 201 file was not found. Please contact HR." }, 404);
+    // what an employee page account may see and do (office staff on My Page: everything of their own)
+    const staff = isStaff(u), parts = staff ? EMP_PARTS : await empParts(u), can = mayFile(u, parts);
 
     if (action === "file") {
       const kind = s(b.kind);
-      if (!mayFile(u).includes(kind)) return json({ error: "Your account may not file this request. Ask your HRIS admin." }, 403);
+      if (!can.includes(kind)) return json({ error: "Your account may not file this request. Ask your HRIS admin." }, 403);
       if (s(e.status) && s(e.status) !== "Active") return json({ error: "Your 201 file is not active. Please contact HR." }, 403);
       const data = await request(kind, b.data ?? {}, e, await docs(kind, ["employeeId", empId]));
       const att: Doc[] = [], at = new Date().toISOString();
@@ -235,6 +303,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "fileurl") {
+      if (!parts.includes("profile")) return json({ error: "File not found." }, 404);
       const want = s(b.id);
       const mine = [...Object.values(e.files ?? {}).flat() as Doc[]];
       if (!mine.some((f) => f?.id === want)) {
@@ -256,6 +325,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "ack") {
+      if (!parts.includes("memos")) return json({ error: "Memo not found." }, 404);
       const m = await doc("memos", s(b.id));
       if (!m || m.status === "Draft" || !isFor(m, e)) return json({ error: "Memo not found." }, 404);
       const at = new Date().toISOString();
@@ -276,7 +346,9 @@ Deno.serve(async (req) => {
         docs("leaves", ["employeeId", empId]), docs("permits", ["employeeId", empId]),
         docs("overtime", ["employeeId", empId]), docs("memos"),
       ]);
-      const staff = isStaff(u), can = mayFile(u);
+      const has = (k: string) => parts.includes(k);
+      // a list shows when HR lets the employee see it or file it (a permit to work is filed for one of their leaves)
+      const show = { leaves: has("leaves") || can.includes("leaves") || can.includes("permits"), permits: has("permits") || can.includes("permits"), overtime: has("overtime") || can.includes("overtime") };
       const [tr, pu, wd] = staff ? await Promise.all(["trips", "purchases", "withdrawals"].map((k) => docs(k, ["employeeId", empId]))) : [[], [], []];
       const desc = (k: string) => (a: Doc, b2: Doc) => (s(a[k]) < s(b2[k]) ? 1 : -1);
       return json({
@@ -286,6 +358,10 @@ Deno.serve(async (req) => {
           site: s(e.site), department: s(e.department), hireDate: s(e.hireDate), employmentType: s(e.employmentType),
         },
         forms: FORMS,
+        ...(!staff ? {
+          parts, canFile: can, ...(has("profile") ? { profile: profile(e) } : {}), ...(has("credits") ? { credits: credits(e, lv) } : {}),
+          leaveTypes: LEAVE_TYPES.filter((t) => t !== "Paternity" || e.gender !== "Female").filter((t) => t !== "Solo Parent" || !!e.soloParent),
+        } : {}),
         ...(staff ? {
           profile: profile(e), canFile: can,
           // same fields as the HRIS records, so the leave credits are computed the same way
@@ -295,18 +371,18 @@ Deno.serve(async (req) => {
             hrOk: !!r.hrApproval || (r.jotformDecision?.steps ?? []).some((x: Doc) => x.outcome === "Approved"), released: s(r.released?.at), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
           purchases: pu.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), items: (r.items ?? []).map((i: Doc) => s(i.item)).filter(Boolean), total: Number(r.total) || 0, status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
         } : {}),
-        leaves: lv.sort(desc("from")).map((l) => ({
+        leaves: !show.leaves ? [] : lv.sort(desc("from")).map((l) => ({
           id: l.id, type: s(l.type), from: s(l.from), to: s(l.to), days: l.days ?? null, status: s(l.status), filedAt: s(l.filedAt),
           reason: s(l.reason), remarks: l.status === "Pending" ? "" : s(l.remarks), unpaidDays: l.unpaidDays ?? null, ...(staff ? { hrOk: !!l.hrApproval } : {}),
         })),
-        permits: pm.sort(desc("returnDate")).map((p) => ({
+        permits: !show.permits ? [] : pm.sort(desc("returnDate")).map((p) => ({
           id: p.id, no: s(p.no), returnDate: s(p.returnDate), leaveType: s(p.leaveType), leaveFrom: s(p.leaveFrom),
           leaveTo: s(p.leaveTo), status: s(p.status), filedAt: s(p.filedAt), ...(staff ? { leaveId: s(p.leaveId), hrOk: !!p.hrApproval, remarks: p.status === "Pending" ? "" : s(p.remarks) } : {}),
         })),
-        overtime: ot.sort(desc("date")).map((o) => ({
+        overtime: !show.overtime ? [] : ot.sort(desc("date")).map((o) => ({
           id: o.id, date: s(o.date), hours: Number(o.hours) || 0, reason: s(o.reason), status: s(o.status), filedAt: s(o.filedAt), ...(staff ? { hrOk: !!o.hrApproval, remarks: o.status === "Pending" ? "" : s(o.remarks) } : {}),
         })),
-        memos: mm.filter((m) => m.status !== "Draft" && isFor(m, e)).sort(desc("issuedOn")).map((m) => memoView(m, e)),
+        memos: !has("memos") ? [] : mm.filter((m) => m.status !== "Draft" && isFor(m, e)).sort(desc("issuedOn")).map((m) => memoView(m, e)),
       });
     }
     return json({ error: "Unknown action." }, 400);

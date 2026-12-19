@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
 <style>
-/* Employee page for deployed employees: their own leave, permit to work and overtime requests, and memos to acknowledge.
+/* Employee page for deployed employees: what HR chose for them (HRIS Settings or their 201 file) - their leave, permit to
+   work and overtime requests (and filing them), memos to acknowledge, their 201 details and leave credits.
    Same colors as the HRIS. All data comes from the server function hris-me, which returns only the signed-in employee's records. */
 :root{
   --bg:#f6f5f1; --surface:#ffffff; --surface-2:#f2f0ea; --ink:#121a2c; --muted:#596175; --line:#e4e1d9;
@@ -96,6 +97,15 @@ dialog::backdrop{background:var(--scrim)}
 .df{padding:14px 18px 18px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 .note{font-size:14px;color:var(--muted);margin:0}
 .loading{color:var(--muted);text-align:center;padding:40px 0}
+.fg{display:flex;flex-direction:column;gap:14px}
+select,input[type=date],input[type=number],textarea{min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--surface);color:var(--ink);font:inherit;font-size:16px;font-weight:400;width:100%}
+textarea{min-height:100px;padding:10px 12px;resize:vertical}
+input[type=file]{font-size:15px;font-weight:400}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 16px;margin:0}
+.kv dt{color:var(--muted);font-size:13.5px}.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.sect+.sect{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.sect h3{font-size:13.5px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.big{font-size:34px;font-weight:800;line-height:1.1;margin:0}.big.neg{color:var(--bad)}
 </style>
 </head>
 <body>
@@ -183,31 +193,126 @@ async function load(){
     draw();
   }catch(e){if(!e.handled)app.innerHTML=`<main><div class="card"><div class="msg bad" role="alert">${esc(e.message)}</div><p style="margin:12px 0 0"><button class="btn" id="re">Try again</button></p></div></main>`,app.querySelector('#re').onclick=load}
 }
+/* what this employee may see and file is chosen by HR (HRIS Settings, or their 201 file); the server sends only that */
+const has=k=>(D.parts||['memos','leaves','permits','overtime']).includes(k);
+const can=k=>(D.canFile||[]).includes(k);
+const peso=v=>v===''||v==null?'':'₱'+Number(v).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const f2=v=>(Math.round(v*100)/100).toFixed(2);
+const todayPH=()=>new Date(Date.now()+8*36e5).toISOString().slice(0,10);
+const addDay=(d,n)=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+const workdays=(a,b)=>{let n=0;if(!a||!b||b<a)return 0;for(let d=a;d<=b;d=addDay(d,1))if(new Date(d+'T00:00:00Z').getUTCDay())n++;return n};
+const nextWorkday=d=>{let x=addDay(d,1);if(!new Date(x+'T00:00:00Z').getUTCDay())x=addDay(x,1);return x};
+const kv=(l,v)=>`<div><dt>${l}</dt><dd>${v||v===0?esc(v):'—'}</dd></div>`;
+function profileHtml(){
+  const e=D.profile,dk=(l,v)=>kv(l,v?fmt(v):''),sec=(t,x)=>`<div class="sect"><h3>${t}</h3><dl class="kv">${x}</dl></div>`;
+  const files=Object.values(e.files||{}).flat();
+  return`<p class="note" style="margin:0 0 14px">If something is wrong or missing, please tell HR. Only HR can change your 201 file.</p>`+
+    sec('Employment',kv('Employee ID',e.empNo)+kv('Status',e.employmentType)+kv('Company',e.client)+kv('Site',e.site)+kv('Position',e.position)+kv('Department',e.department)+dk('Date hired',e.hireDate)+dk('Date of regularization',e.regularizedOn)+kv('Shift',[e.shiftStart,e.shiftEnd].filter(Boolean).join(' – ')))+
+    sec('Pay',kv('Daily salary',peso(e.dailySalary))+kv('Monthly salary',peso(e.monthlySalary))+kv('Other allowance',peso(e.allowance))+kv('Bank account',e.bankLast4?'•••• '+e.bankLast4:''))+
+    sec('Personal information',kv('Last name',e.lastName)+kv('First name',e.firstName)+kv('Middle name',e.middleName)+kv('Extension name',e.suffix)+kv('Sex',e.gender)+dk('Date of birth',e.birthDate)+kv('Place of birth',e.birthPlace)+kv('Civil status',e.civilStatus)+kv('Nationality',e.nationality)+kv('Religion',e.religion)+kv('Contact number',e.mobile)+kv('Email',e.email)+kv('Present address',e.address)+kv('Permanent address',e.permanentAddress))+
+    sec('Education',kv('Educational attainment',e.education)+kv('School',e.school)+kv('Course / strand',e.course))+
+    sec('Government IDs',kv('SSS',e.sss)+kv('TIN',e.tin)+kv('PhilHealth',e.philhealth)+kv('Pag-IBIG',e.pagibig))+
+    sec('Emergency contact',kv('Contact person',e.emergencyName)+kv('Contact number',e.emergencyPhone)+kv('Relationship',e.emergencyRelation))+
+    `<div class="sect"><h3>Documents on file</h3>${files.length?`<div class="list">${files.map(x=>`<button class="item" data-file="${esc(x.id)}"><div class="grow"><span class="nm">${esc(x.name)}</span><div class="meta">${x.at?'Added '+esc(fmtTs(x.at)):''}</div></div><span class="chip info">Open</span></button>`).join('')}</div>`:'<p class="empty">No documents uploaded yet.</p>'}</div>`;
+}
+function creditsHtml(){
+  const c=D.credits,row=(l,v)=>`<div><dt>${l}</dt><dd>${v}</dd></div>`;
+  const box=(title,s,notYet)=>{
+    if(!s)return`<div class="sect"><h3>${title}</h3><p class="empty">Your hire date is not in your 201 file yet, so your credits cannot be counted. Please tell HR.</p></div>`;
+    if(!s.eligible)return`<div class="sect"><h3>${title}</h3><p class="big">0.00</p><p class="note" style="margin-top:8px">${notYet}</p></div>`;
+    return`<div class="sect"><h3>${title}</h3><p class="big ${s.available<0?'neg':''}">${f2(s.available)} <span class="note" style="font-size:15px;font-weight:600">left</span></p><dl class="kv" style="margin-top:12px">
+      ${s.anniv?row('Service year',`${fmt(s.anniv)} – ${fmt(addDay(s.next,-1))}`)+row('Earned so far',`5 ÷ 12 × ${s.months} month${s.months===1?'':'s'} = ${f2(s.earned)}`):row(`Year ${s.year}`,`Earned so far: ${f2(s.earned)}`)}
+      ${row('Used (approved)',f2(s.used))}${row('Waiting for approval',s.pending?`${s.pending} day${s.pending===1?'':'s'} (not yet deducted)`:'None')}
+      ${row('Next credit',s.nextMonth?`${s.nextCredit!=null?'+'+f2(s.nextCredit):s.anniv?'+0.42':''} on ${fmt(s.nextMonth)}`:s.anniv?'—':`Resets on Jan 1, ${s.year+1}`)}</dl></div>`};
+  let h=c.office?box('Vacation leave',c.vacation,'You earn vacation leave credits once you are regular.')+box('Sick leave',c.sick,'You earn sick leave credits once you are regular.')
+    :box('Service Incentive Leave (sick + vacation)',c.sil,c.sil&&c.sil.firstAnniv?`You receive 5 Service Incentive Leaves on your first anniversary, <b>${fmt(c.sil.firstAnniv)}</b>. Sick and vacation leave before then is without pay.`:'');
+  h+=(c.fixed||[]).map(s=>`<div class="sect"><h3>${s.pool==='Paternity'?'Paternity':'Solo Parent'} leave ${s.year}</h3><p><b class="big" style="font-size:24px">${f2(s.available)}</b> of ${s.earned} days left${s.pending?` · ${s.pending} waiting for approval`:''}</p></div>`).join('');
+  return h+`<p class="note" style="margin-top:14px">Credits are deducted only once your leave is approved. Days beyond your credits are without pay.</p>`;
+}
 function draw(){
-  const e=D.employee,unread=D.memos.filter(m=>!m.ackAt).length;
-  const tabs=[['memos','Memos',unread],['leaves','Leaves',0],['permits','Permits to work',0],['overtime','Overtime',0]];
+  const e=D.employee,unread=has('memos')?D.memos.filter(m=>!m.ackAt).length:0;
+  const tabs=[['memos','Memos',unread,has('memos')],['leaves','Leaves',0,has('leaves')||can('leaves')||can('permits')],['permits','Permits to work',0,has('permits')||can('permits')],['overtime','Overtime',0,has('overtime')||can('overtime')],
+    ['credits','Leave credits',0,!!D.credits],['profile','My 201',0,!!D.profile]].filter(t=>t[3]);
+  if(tabs.length&&!tabs.some(t=>t[0]===tab))tab=tabs[0][0];
   const lists={
     memos:()=>D.memos.length?D.memos.map(m=>`<button class="item" data-memo="${esc(m.id)}"><span class="dot ${m.ackAt?'read':''}" aria-hidden="true"></span><div class="grow"><span class="nm">${esc(m.subject||m.type)}</span><div class="meta">${esc(m.type)} · ${fmt(m.issuedOn)}${m.no?` · ${esc(m.no)}`:''}</div></div>${m.ackAt?'<span class="chip ok">Acknowledged</span>':'<span class="chip bad">New</span>'}</button>`).join(''):'<p class="empty">No memos for you.</p>',
     leaves:()=>D.leaves.length?D.leaves.map(l=>`<div class="item"><div class="grow"><span class="nm">${esc(l.type||'Leave')}</span><div class="meta">${fmt(l.from)}${l.to&&l.to!==l.from?` – ${fmt(l.to)}`:''}${l.days!=null?` · ${l.days} day${l.days==1?'':'s'}`:''}${l.unpaidDays?` · ${l.unpaidDays} without pay`:''}</div>${l.remarks?`<div class="meta">HR remarks: ${esc(l.remarks)}</div>`:''}</div>${chip(l.status)}</div>`).join(''):'<p class="empty">No leave requests yet.</p>',
     permits:()=>D.permits.length?D.permits.map(p=>`<div class="item"><div class="grow"><span class="nm">Return to work on ${fmt(p.returnDate)||'—'}</span><div class="meta">${p.no?esc(p.no)+' · ':''}after ${esc((p.leaveType||'').toLowerCase())} leave ${fmt(p.leaveFrom)}${p.leaveTo&&p.leaveTo!==p.leaveFrom?` – ${fmt(p.leaveTo)}`:''}</div></div>${chip(p.status==='Approved'?'Issued':p.status)}</div>`).join(''):'<p class="empty">No permits to work yet.</p>',
-    overtime:()=>D.overtime.length?D.overtime.map(o=>`<div class="item"><div class="grow"><span class="nm">${fmt(o.date)} · ${o.hours} hour${o.hours===1?'':'s'}</span>${o.reason?`<div class="meta">${esc(o.reason)}</div>`:''}</div>${chip(o.status)}</div>`).join(''):'<p class="empty">No overtime requests yet.</p>'};
+    overtime:()=>D.overtime.length?D.overtime.map(o=>`<div class="item"><div class="grow"><span class="nm">${fmt(o.date)} · ${o.hours} hour${o.hours===1?'':'s'}</span>${o.reason?`<div class="meta">${esc(o.reason)}</div>`:''}</div>${chip(o.status)}</div>`).join(''):'<p class="empty">No overtime requests yet.</p>',
+    credits:creditsHtml,profile:profileHtml};
+  // a request HR lets them file here opens a form on this page; otherwise the Jotform form, as before
+  const K=[['leaves','Leave','leave'],['permits','Permit to work','permit'],['overtime','Overtime request','overtime']];
+  const fileBtns=K.map(([k,l,f])=>can(k)?`<button class="btn" data-new="${k}">${l}</button>`:has(k)?`<a class="btn ghost" href="${esc(D.forms[f])}" target="_blank" rel="noopener">${l} form</a>`:'').filter(Boolean);
+  const native=K.some(([k])=>can(k)),jot=K.some(([k])=>!can(k)&&has(k));
   app.innerHTML=`<header class="top"><div class="in">${brand}<button class="out" id="so">Sign out</button></div></header>
   <main>
     <section class="card" aria-label="Your details"><h1>Hello, ${esc(e.firstName||e.name)}!</h1><p class="sub">${esc(e.name)} · ${esc(e.empNo)}</p><p class="sub">${esc(e.position||'')}${e.client?` · ${esc(e.client)}`:''}${e.site?` (${esc(e.site)})`:''}</p></section>
     ${unread?`<div class="msg bad" role="status">You have ${unread} new memo${unread===1?'':'s'}. Please open and acknowledge ${unread===1?'it':'them'}.</div>`:''}
-    <section class="card"><h2>File a request</h2><div class="forms">
-      <a class="btn ghost" href="${esc(D.forms.leave)}" target="_blank" rel="noopener">Leave form</a>
-      <a class="btn ghost" href="${esc(D.forms.permit)}" target="_blank" rel="noopener">Permit to work</a>
-      <a class="btn ghost" href="${esc(D.forms.overtime)}" target="_blank" rel="noopener">Overtime request</a></div>
-      <p class="note" style="margin-top:10px">Requests you file show up below within about 5 minutes.</p></section>
-    <div class="tabs" role="tablist">${tabs.map(([k,l,n])=>`<button role="tab" aria-selected="${tab===k}" data-tab="${k}">${l}${n?` <span class="cnt">${n}</span>`:''}</button>`).join('')}</div>
-    <section class="card" role="tabpanel"><div class="list">${lists[tab]()}</div></section>
+    ${fileBtns.length?`<section class="card"><h2>File a request</h2><div class="forms">${fileBtns.join('')}</div>
+      <p class="note" style="margin-top:10px">${native?'Requests filed here go to HR, then to the Owner for approval. ':''}${jot?'Requests filed in a form show up below within about 5 minutes.':''}</p></section>`:''}
+    ${tabs.length?`<div class="tabs" role="tablist">${tabs.map(([k,l,n])=>`<button role="tab" aria-selected="${tab===k}" data-tab="${k}">${l}${n?` <span class="cnt">${n}</span>`:''}</button>`).join('')}</div>
+    <section class="card" role="tabpanel">${['credits','profile'].includes(tab)?lists[tab]():`<div class="list">${lists[tab]()}</div>`}</section>`
+    :'<section class="card"><p class="empty">There is nothing to show on your page yet. Please contact GBMA HR.</p></section>'}
     <p class="note" style="text-align:center"><button class="btn ghost" id="rf">Refresh</button></p>
   </main>`;
   app.querySelector('#so').onclick=signOut;
   app.querySelector('#rf').onclick=async ev=>{ev.target.disabled=true;ev.target.textContent='Refreshing…';await load()};
   app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;draw();const t=app.querySelector(`[data-tab="${tab}"]`);if(t)t.focus()});
   app.querySelectorAll('[data-memo]').forEach(b=>b.onclick=()=>openMemo(b.dataset.memo));
+  app.querySelectorAll('[data-new]').forEach(b=>b.onclick=()=>fileForm(b.dataset.new));
+  app.querySelectorAll('[data-file]').forEach(b=>b.onclick=()=>openFile(b.dataset.file));
+}
+async function openFile(id){
+  const w=window.open('about:blank','_blank');
+  try{const r=await call({action:'fileurl',id});if(w)w.location=r.url;else location.href=r.url}
+  catch(e){if(w)w.close();if(!e.handled)alertMsg(e.message)}
+}
+function alertMsg(text){
+  dlg.innerHTML=`<div class="dh"><h2 id="dlg-t">Something went wrong</h2><button class="x" id="dx" aria-label="Close">×</button></div><div class="db"><div class="msg bad" role="alert">${esc(text)}</div></div>`;
+  dlg.querySelector('#dx').onclick=()=>dlg.close();dlg.showModal();
+}
+const readFile=file=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok({name:file.name,type:file.type,data:String(r.result).split(',')[1]||''});r.onerror=()=>no(new Error(`${file.name} could not be read.`));r.readAsDataURL(file)});
+function fileForm(kind){
+  if(!can(kind))return;
+  const t=todayPH(),F=(id,label,input,help)=>`<label for="ff-${id}">${label}${input}${help?`<span class="note" style="font-weight:400">${help}</span>`:''}</label>`;
+  const att=F('att','Attachments (optional)','<input id="ff-att" name="att" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp">',`PDF, JPG or PNG. Up to 3 files, 5 MB each.${kind==='permits'?' For sick leave, attach the medical or fit-to-work certificate.':''}`);
+  const used=new Set(D.permits.filter(p=>p.status!=='Declined').map(p=>p.leaveId)),lv=D.leaves.filter(l=>l.status!=='Declined'&&!used.has(l.id));
+  if(kind==='permits'&&!lv.length)return alertMsg('A permit to work is for coming back from a leave. File the leave first.');
+  const title={leaves:'File a leave',overtime:'File overtime',permits:'File a permit to work'}[kind];
+  const body={
+    leaves:()=>F('type','Leave type',`<select id="ff-type" name="type" required><option value="">Choose…</option>${(D.leaveTypes||[]).map(x=>`<option>${esc(x)}</option>`).join('')}</select>`)+
+      F('from','From',`<input id="ff-from" name="from" type="date" required value="${t}">`)+`<span id="ff-towrap">${F('to','To',`<input id="ff-to" name="to" type="date" required value="${t}">`)}</span>`+
+      F('reason','Reason','<textarea id="ff-reason" name="reason" required maxlength="1000"></textarea>')+'<p class="note" id="ff-info" style="font-weight:700;color:var(--ink)"></p>'+att,
+    overtime:()=>F('date','Date of overtime',`<input id="ff-date" name="date" type="date" required value="${t}">`)+F('hours','Hours','<input id="ff-hours" name="hours" type="number" min="0.5" max="24" step="0.5" required inputmode="decimal">')+
+      F('reason','Reason','<textarea id="ff-reason" name="reason" required maxlength="1000"></textarea>'),
+    permits:()=>F('leave','Leave you are coming back from',`<select id="ff-leave" name="leaveId" required>${lv.map(l=>`<option value="${esc(l.id)}">${esc(l.type)} · ${fmt(l.from)} – ${fmt(l.to)} (${esc(l.status==='Pending'?'waiting for approval':l.status.toLowerCase())})</option>`).join('')}</select>`)+
+      F('ret','Date returning to work',`<input id="ff-ret" name="returnDate" type="date" required value="${nextWorkday(lv[0].to)}">`)+F('note','Note (optional)','<textarea id="ff-note" name="note" maxlength="1000"></textarea>')+att
+  }[kind]();
+  dlg.innerHTML=`<form novalidate><div class="dh"><h2 id="dlg-t">${title}</h2><button class="x" type="button" id="dx" aria-label="Close">×</button></div>
+    <div class="db fg"><div id="ff-err"></div>${body}<p class="note">This goes to HR, then to the Owner for approval. You will see the decision on this page.</p></div>
+    <div class="df"><button class="btn" type="submit">Submit for approval</button><button class="btn ghost" type="button" id="dc">Cancel</button></div></form>`;
+  const f=dlg.querySelector('form'),err=m=>{f.querySelector('#ff-err').innerHTML=`<div class="msg bad" role="alert">${esc(m)}</div>`;f.querySelector('#ff-err').scrollIntoView({block:'nearest'})};
+  dlg.querySelector('#dx').onclick=dlg.querySelector('#dc').onclick=()=>dlg.close();
+  if(kind==='leaves'){const u=()=>{const part=['Half Day','Undertime'].includes(f.type.value);f.querySelector('#ff-towrap').hidden=part;if(part||f.to.value<f.from.value)f.to.value=f.from.value;
+      const n=part?.5:workdays(f.from.value,f.to.value),c=D.credits,sil=c&&!c.office&&['Vacation','Sick'].includes(f.type.value)&&c.sil&&c.sil.eligible?c.sil:null;
+      f.querySelector('#ff-info').textContent=f.from.value?`${n} day${n===1?'':'s'}${part?'':' (Sundays not counted)'}${sil?` · ${f2(sil.available)} leave credit${sil.available===1?'':'s'} left`:''}`:''};
+    f.addEventListener('change',u);u()}
+  if(kind==='permits')f.leaveId.addEventListener('change',()=>{const l=lv.find(x=>x.id===f.leaveId.value);if(l)f.returnDate.value=nextWorkday(l.to)});
+  f.onsubmit=async ev=>{ev.preventDefault();
+    const fd=new FormData(f),data=Object.fromEntries([...fd.entries()].filter(([k])=>k!=='att'));
+    const miss=[...f.querySelectorAll('[required]')].find(x=>!x.closest('[hidden]')&&!String(x.value).trim());
+    if(miss){err('Please fill in '+(miss.closest('label').firstChild.textContent.trim())+'.');miss.focus();return}
+    if(kind==='leaves'&&data.to<data.from)return err('The end date must be on or after the start date.');
+    const fl=f.querySelector('#ff-att'),pick=fl?[...fl.files]:[];
+    if(pick.length>3)return err('Attach up to 3 files.');
+    const big=pick.find(x=>x.size>5*1048576);if(big)return err(`${big.name} is over 5 MB.`);
+    const b=f.querySelector('[type=submit]');b.disabled=true;b.textContent='Sending…';
+    try{await call({action:'file',kind,data,files:await Promise.all(pick.map(readFile))})}
+    catch(e){if(e.handled)return dlg.close();b.disabled=false;b.textContent='Submit for approval';return err(e.message||'This was not sent. Try again.')}
+    dlg.close();tab=kind;await load();
+    app.querySelector('main').insertAdjacentHTML('afterbegin',`<div class="msg ok" role="status">Sent. Your ${kind==='leaves'?'leave':kind==='overtime'?'overtime request':'permit to work'} is waiting for approval.</div>`);
+  };
+  dlg.showModal();f.querySelector('input,select,textarea').focus();
 }
 function openMemo(id){
   const m=D.memos.find(x=>x.id===id);if(!m)return;
