@@ -855,8 +855,9 @@ const myStep=()=>STEP_OF[(ME.email||'').toLowerCase()]||'HR';
 const fixedStep=()=>!!STEP_OF[(ME.email||'').toLowerCase()];
 // trip tickets and purchase requisitions have one step, the Owner's
 const ownerOnly=r=>!!r&&(r.kind==='trip'||r.kind==='purchase');
-// withdrawals: the custodian (recruitment06, as in Jotform), then the Owner, then the custodian releases the items
-const isCustodian=email=>/^recruitment06\.golden?bear@gmail\.com$/i.test(String(email||'').trim());
+// withdrawals: the custodian, then the Owner, then the custodian releases the items. Either recruitment06 or recruitment07
+// may act as custodian (user, 2026-12-19); "goldebear" is how the recruitment06 HRIS account is spelled
+const isCustodian=email=>/^recruitment0[67]\.golden?bear@gmail\.com$/i.test(String(email||'').trim());
 const step1=r=>r&&r.kind==='withdrawal'?'Custodian':'HR';
 const myTurn=r=>r&&r.kind==='withdrawal'&&!canDecide('withdrawals')?false:ownerOnly(r)?myStep()==='Owner':myStep()==='Owner'?!!hrStep(r):!hrStep(r);
 // the HR approval of a request still waiting for the Owner: given in the HRIS (r.hrApproval) or in Jotform
@@ -1146,7 +1147,7 @@ async function aprXlsx(o){
 const OFF={
   trips:{part:'trips',ui:'trip',name:'Trip Ticket',what:'trip ticket',who:'driver',view:'view-trip',icon:'truck'},
   purchases:{part:'purchases',ui:'purch',name:'Purchase Requisition',what:'purchase requisition',who:'requestor',view:'view-purch',icon:'cart'},
-  // custodian (recruitment06) → Owner → released by the custodian, like the GBMA Withdrawal Form's workflow (user, 2026-12-17)
+  // custodian (recruitment06 or recruitment07) → Owner → released by the custodian, like the GBMA Withdrawal Form's workflow (user, 2026-12-17)
   withdrawals:{part:'withdrawals',ui:'wdr',name:'Withdrawal',what:'withdrawal',who:'requestor',view:'view-wdr',icon:'box'}};
 const peso=v=>'₱'+(Number(v)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const offNum=v=>Number(String(v==null?'':v).replace(/[^\d.]/g,''))||0;
