@@ -600,7 +600,7 @@ const sortName=(a,b)=>(a.lastName||'').localeCompare(b.lastName||'')||(a.firstNa
 
 /* ---------------- reference data ---------------- */
 const DEPTS=['Human Resources','Recruitment','Operations','Admin','Payroll','Management','Site Operations','Warehouse','Quality Control','Maintenance','Admin & Logistics','Sales & Accounts'];
-const CLIENTS=['Head Office','Tae Sung Philippines Co. Inc.','Jaskin Cosmeceutical Products','Jaskin Procare Solutions Inc.','Hancom SPI, Inc','Semper Meridiem True Commodities OPC','Rowell Lithography & Metal Closure, Inc.','Newly Ever Rise Electronics','Chiyoda Integre (Philippines) Corporation','Streamline2000 Trading OPC','CCB Integrated Solutions Inc.','Sanno Philippines Manufacturing Corporation','WALL-E Cebu Trading OPC','Gensan True Commodities','Paintplas Corporation'];
+const CLIENTS=['Head Office','Tae Sung Philippines Co. Inc.','Jaskin Cosmeceutical Products','Jaskin Procare Solutions Inc.','Hancom SPI, Inc','Semper Meridiem True Commodities OPC','Rowell Lithography & Metal Closure, Inc.','Newly Ever Rise Electronics','Chiyoda Integre (Philippines) Corporation','Streamline2000 Trading OPC','CCB Integrated Solutions Inc.','Sanno Philippines Manufacturing Corporation','WALL-E Cebu Trading OPC','Gensan True Commodities','Paintplas Corporation','Motobrew Foods Inc.'];
 const FILE_TYPES={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif'};
 const EMP_TYPES=['Probationary','Regular','Contractual','Project-based'];
 const EMP_STATUS=['Active','Separated','Blocklisted'];
@@ -4053,7 +4053,7 @@ function impPick(v,list){
   return list.find(x=>impKey(x)===k)||(k.length>=3&&list.find(x=>impKey(x).startsWith(k)))||(k.length>=4&&list.find(x=>impKey(x).includes(k)))||null;
 }
 /* Short names GBMA uses for a client, besides its full name and site code */
-const IMP_CLIENT={NERE:'Newly Ever Rise Electronics',NEWLYEVERISE:'Newly Ever Rise Electronics',PPCORP:'Paintplas Corporation'};
+const IMP_CLIENT={NERE:'Newly Ever Rise Electronics',NEWLYEVERISE:'Newly Ever Rise Electronics',PPCORP:'Paintplas Corporation',MOTOBREW:'Motobrew Foods Inc.',MOTOBREWFOODS:'Motobrew Foods Inc.',MOTOBREWFOODSINC:'Motobrew Foods Inc.'};
 function impClient(v){
   const k=impKey(v);if(!k)return'';if(IMP_CLIENT[k])return IMP_CLIENT[k];
   return CLIENTS.find(c=>impKey(c)===k||impKey(siteCode(c))===k)||(k.length>=4&&CLIENTS.find(c=>impKey(c).startsWith(k)))||null;
