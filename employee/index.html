@@ -287,8 +287,8 @@ function fileForm(kind){
   // one block per item (fits a phone screen)
   const IT=kind==='purchases'?[['item','Item','text'],['qty','Quantity','number'],['unit','Unit (e.g. pcs, box)','text'],['price','Unit price (₱)','number'],['purpose','Purpose','text']]
     :[['item','Item','text'],['qty','Quantity (e.g. 1 box)','text'],['purpose','Remarks (optional)','text']];
-  const line=()=>`<fieldset class="line"><legend>Item</legend>${IT.map(([k,l,y])=>`<label>${l}<input data-k="${k}" type="${y}" ${y==='number'?'min="0" step="any" inputmode="decimal"':''} maxlength="${k==='purpose'?300:200}"></label>`).join('')}<button type="button" class="btn ghost" data-x>Remove this item</button></fieldset>`;
-  const items=`<div id="ff-lines" class="fg">${line()}</div><button type="button" class="btn ghost" id="ff-add">+ Add another item</button>${kind==='purchases'?'<p class="note" id="ff-total" style="font-weight:700;color:var(--ink)"></p>':''}`;
+  const line=()=>`<fieldset class="line"><legend>Item</legend>${IT.map(([k,l,y])=>`<label>${l}<input data-k="${k}" type="${y}" ${kind==='withdrawals'&&k==='item'?'list="ff-stock" placeholder="Type to search the item"':''} ${y==='number'?'min="0" step="any" inputmode="decimal"':''} maxlength="${k==='purpose'?300:200}"></label>`).join('')}<button type="button" class="btn ghost" data-x>Remove this item</button></fieldset>`;
+  const items=`${kind==='withdrawals'?`<datalist id="ff-stock">${(D.stockItems||[]).map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>`:''}<div id="ff-lines" class="fg">${line()}</div><button type="button" class="btn ghost" id="ff-add">+ Add another item</button>${kind==='purchases'?'<p class="note" id="ff-total" style="font-weight:700;color:var(--ink)"></p>':''}`;
   const body={
     leaves:()=>F('type','Leave type',`<select id="ff-type" name="type" required><option value="">Choose…</option>${(D.leaveTypes||[]).map(x=>`<option>${esc(x)}</option>`).join('')}</select>`)+
       F('from','From',`<input id="ff-from" name="from" type="date" required value="${t}">`)+`<span id="ff-towrap">${F('to','To',`<input id="ff-to" name="to" type="date" required value="${t}">`)}</span>`+

@@ -32,6 +32,12 @@ const FORMS = {
   overtime: "https://form.jotform.com/263009342008044",
 };
 
+// item names of the Stock Room Inventory sheet (no counts), offered when filing a withdrawal
+async function stockNames(): Promise<string[]> {
+  const { data } = await sb.from("hris_docs").select("data").eq("collection", "config").eq("id", "stock").maybeSingle();
+  const items = ((data?.data as Doc)?.items ?? []) as Doc[];
+  return [...new Set(items.map((x) => s(x.item)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
 async function docs(col: string, filter?: [string, string]): Promise<Doc[]> {
   const out: Doc[] = [];
   for (let from = 0; ; from += 1000) {
@@ -360,11 +366,11 @@ Deno.serve(async (req) => {
         },
         forms: FORMS,
         ...(!staff ? {
-          parts, canFile: can, ...(has("profile") ? { profile: profile(e) } : {}), ...(has("credits") ? { credits: credits(e, lv) } : {}),
+          parts, canFile: can, ...(can.includes("withdrawals") ? { stockItems: await stockNames() } : {}), ...(has("profile") ? { profile: profile(e) } : {}), ...(has("credits") ? { credits: credits(e, lv) } : {}),
           leaveTypes: LEAVE_TYPES.filter((t) => t !== "Paternity" || e.gender !== "Female").filter((t) => t !== "Solo Parent" || !!e.soloParent),
         } : {}),
         ...(staff ? {
-          profile: profile(e), canFile: can,
+          profile: profile(e), canFile: can, ...(can.includes("withdrawals") ? { stockItems: await stockNames() } : {}),
           // same fields as the HRIS records, so the leave credits are computed the same way
           ownLeaves: lv.map((l) => ({ id: l.id, employeeId: empId, type: s(l.type), from: s(l.from), to: s(l.to), days: l.days ?? 0, status: s(l.status), creditDays: l.creditDays ?? null })),
           trips: tr.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), time: s(r.time), vehicle: s(r.vehicle), destination: s(r.destination), purpose: s(r.purpose), status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),

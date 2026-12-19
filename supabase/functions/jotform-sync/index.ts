@@ -612,7 +612,11 @@ async function copyToJotform(col: Col, emps: Map<string, Doc>) {
   if (!env("JOTFORM_WRITE_KEY")) return { skipped: "no JOTFORM_WRITE_KEY" };
   const all = await docs(col), form = FORM_OF[col], now = Date.now(), out = { copied: 0, statuses: 0, errors: [] as string[] };
   // sync.jotform is sent back unchanged: the upsert rewrites it on decided records
-  const keep = async (d: Doc, c: Doc) => { d.jotformCopy = c; await save(col, [{ id: d.id, sync: d.jotform ? { jotform: d.jotform } : {}, set: { jotformCopy: c } }]); };
+  const keep = async (d: Doc, c: Doc) => {
+    // every copy ever made of a withdrawal, so the Stock Room Inventory sheet can tell them from real requests
+    if (col === "withdrawals") c = { ...c, ids: [...new Set([...(d.jotformCopy?.ids ?? []), d.jotformCopy?.submissionId, c.submissionId].filter(Boolean))] };
+    d.jotformCopy = c; await save(col, [{ id: d.id, sync: d.jotform ? { jotform: d.jotform } : {}, set: { jotformCopy: c } }]);
+  };
   const todo = all.filter((d) => {
     const c = d.jotformCopy;
     // a copy is tried again only after 4 minutes, so two runs at the same time do not send it twice

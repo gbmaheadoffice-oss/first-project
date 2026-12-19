@@ -1151,10 +1151,31 @@ const offNum=v=>Number(String(v==null?'':v).replace(/[^\d.]/g,''))||0;
 const offName=r=>(r.jotform&&r.jotform.name)||reqName(r);
 const prItems=r=>(r.items||[]).map(i=>i.item).filter(Boolean);
 const wdItems=r=>(r.items||[]).filter(i=>i.item).map(i=>[i.qty,i.item].filter(Boolean).join(' × '));
-const relChip=r=>r.kind!=='withdrawal'||r.status!=='Approved'?'':r.released?` <span class="chip ok">${ic('check')}Released</span>`:` <span class="chip warn">${ic('clock')}To release</span>`;
+/* ---------- stock room: the counts of the Stock Room Inventory Google Sheet, sent every 5 minutes by its script
+   (supabase/google-apps-script/stock-room.gs). The sheet stays the stock's record; a release here is deducted there.
+   STOCK.items: [{key, item, unit, left}], one per item name + unit. ---------- */
+let STOCK={items:[]};
+const stockOn=()=>(STOCK.items||[]).length>0;
+const stockN=s=>String(s==null?'':s).trim().replace(/\s+/g,' ').toLowerCase();
+const stockItem=k=>(STOCK.items||[]).find(x=>x.key===k);
+const stockNum=q=>{const m=String(q||'').replace(/,/g,'').match(/^\s*(\d+(?:\.\d+)?)/);return m?+m[1]:null};
+// the sheet's item for a requested one: same name; when the name exists in several units, only if the quantity names the unit
+const stockMatch=i=>{const n=stockN(i.item),m=(STOCK.items||[]).filter(x=>stockN(x.item)===n);if(m.length<2)return m[0]||null;
+  const u=stockN(i.qty).replace(/^[\d.,\s]+/,'').replace(/s$/,'');const h=u?m.filter(x=>stockN(x.unit).replace(/s$/,'')===u):[];return h.length===1?h[0]:null};
+// left after the releases the sheet has not deducted yet
+const stockLeft=(k,not)=>{const x=stockItem(k);if(!x)return 0;return Math.round((x.left-S.withdrawals.filter(w=>w.id!==not&&w.released&&(w.released.lines||[]).length&&!w.released.stock).reduce((s,w)=>s+w.released.lines.filter(l=>l.key===k).reduce((a,l)=>a+l.qty,0),0))*1e4)/1e4};
+const stockTxt=i=>{const x=stockMatch(i);if(!x)return'<span class="sub">Not matched</span>';const l=stockLeft(x.key),q=stockNum(i.qty);return`<span class="${q!=null&&q>l?'chip bad':''}">${l} ${esc(x.unit)}</span>`};
+const stockBad=r=>((r.released||{}).stock||{lines:[]}).lines.filter(l=>l.status==='short'||l.status==='missing');
+const stockState=r=>{const x=r.released;if(!x||!stockOn()&&!x.lines)return'';if(!(x.lines||[]).length)return x.noStock?'none':'open';return!x.stock?'wait':stockBad(r).length?'bad':'ok'};
+const stockSay=r=>{const k=stockState(r);if(!k)return'';if(k==='none')return'Not deducted: no item was taken from the counted stock.';if(k==='open')return'Not deducted from the stock yet.';
+  if(k==='wait')return Date.now()-new Date(r.released.at)>18e5?'Not deducted yet after 30 minutes. Please check the script of the Stock Room Inventory sheet.':'Will be deducted in the Stock Room Inventory sheet within about 5 minutes.';
+  return r.released.stock.lines.map(l=>{const w=(r.released.lines.find(y=>y.key===l.key)||{});return`${w.item||l.key}: ${l.status==='ok'?`${l.qty} ${w.unit||''} deducted, ${l.left} left`:l.status==='already'?`already deducted in the sheet (${l.qty} ${w.unit||''})`:l.status==='short'?`NOT deducted, only ${l.left} ${w.unit||''} left`:'NOT deducted, the item is no longer in the sheet'}`}).join('\n')};
+const relChip=r=>r.kind!=='withdrawal'||r.status!=='Approved'?'':r.released?` <span class="chip ok">${ic('check')}Released</span>${stockState(r)==='bad'?` <span class="chip bad">Stock not deducted</span>`:''}`:` <span class="chip warn">${ic('clock')}To release</span>`;
 const canRelease=r=>r.kind==='withdrawal'&&r.status==='Approved'&&!r.released&&canEdit('withdrawals')&&myStep()!=='Owner';
 const tripCar=r=>[r.vehicle,r.plate].filter(Boolean).join(' · ');
-const offActs=(col,r)=>canRelease(r)?`<button class="btn sm" data-act="wd-release" data-id="${r.id}">Mark as released</button>`:r.status==='Pending'&&canDecide(col)&&(col!=='withdrawals'||myTurn(r))?`<button class="btn sm ok" data-act="off-decide" data-id="${r.id}" data-k="${col}:Approved">Approve</button><button class="btn sm bad-ghost" data-act="off-decide" data-id="${r.id}" data-k="${col}:Declined">Decline</button>`:'';
+// a release whose items were not (all) deducted can be corrected
+const canFixStock=r=>r.kind==='withdrawal'&&r.status==='Approved'&&!!r.released&&stockOn()&&['open','bad'].includes(stockState(r))&&canEdit('withdrawals')&&myStep()!=='Owner';
+const offActs=(col,r)=>canFixStock(r)?`<button class="btn sm ghost" data-act="wd-release" data-id="${r.id}">Deduct from stock</button>`:canRelease(r)?`<button class="btn sm" data-act="wd-release" data-id="${r.id}">Mark as released</button>`:r.status==='Pending'&&canDecide(col)&&(col!=='withdrawals'||myTurn(r))?`<button class="btn sm ok" data-act="off-decide" data-id="${r.id}" data-k="${col}:Approved">Approve</button><button class="btn sm bad-ghost" data-act="off-decide" data-id="${r.id}" data-k="${col}:Declined">Decline</button>`:'';
 function offList(col){
   const f=UI[OFF[col].ui],q=f.q.trim().toLowerCase();
   return S[col].filter(r=>(!f.from||(r.date||'')>=f.from)&&(!f.to||(r.date||'')<=f.to)&&(!q||[offName(r),r.vehicle,r.plate,r.passengers,r.purpose,r.destination,...(r.items||[]).flatMap(i=>[i.item,i.purpose])].join(' ').toLowerCase().includes(q)))
@@ -1180,7 +1201,7 @@ function offView(col){
 VIEWS.trips=()=>offView('trips');
 VIEWS.purchases=()=>offView('purchases');
 VIEWS.withdrawals=()=>offView('withdrawals');
-const wdTable=r=>`<div class="tw" style="margin:0"><table class="tbl" style="min-width:480px"><thead><tr><th>Item</th><th>Quantity</th><th>Remarks</th></tr></thead><tbody>${(r.items||[]).map(i=>`<tr><td class="nm">${esc(i.item||'—')}</td><td class="num">${esc(i.qty||'—')}</td><td>${esc(i.purpose||'—')}</td></tr>`).join('')}</tbody></table></div>`;
+const wdTable=r=>`<div class="tw" style="margin:0"><table class="tbl" style="min-width:480px"><thead><tr><th>Item</th><th>Quantity</th>${stockOn()&&r.status!=='Declined'&&!r.released?'<th>Stock left now</th>':''}<th>Remarks</th></tr></thead><tbody>${(r.items||[]).map(i=>`<tr><td class="nm">${esc(i.item||'—')}</td><td class="num">${esc(i.qty||'—')}</td>${stockOn()&&r.status!=='Declined'&&!r.released?`<td class="num">${stockTxt(i)}</td>`:''}<td>${esc(i.purpose||'—')}</td></tr>`).join('')}</tbody></table></div>`;
 const prTable=r=>`<div class="tw" style="margin:0"><table class="tbl" style="min-width:620px"><thead><tr><th>Item</th><th class="r">Qty</th><th>Unit</th><th class="r">Unit Price</th><th class="r">Amount</th><th>Purpose</th></tr></thead><tbody>
   ${(r.items||[]).map(i=>`<tr><td class="nm">${esc(i.item||'—')}</td><td class="r num">${esc(i.qty||'—')}</td><td>${esc(i.unit||'—')}</td><td class="r num">${i.price?peso(offNum(i.price)):'—'}</td><td class="r num">${peso(offNum(i.qty)*offNum(i.price))}</td><td>${esc(i.purpose||'—')}</td></tr>`).join('')}</tbody>
   <tfoot><tr class="tk-total"><td colspan="4"><b>TOTAL</b></td><td class="r num"><b>${peso(r.total)}</b></td><td></td></tr></tfoot></table></div>`;
@@ -1202,23 +1223,56 @@ function viewOffice(col,id){
     body:`<div style="display:flex;gap:8px;flex-wrap:wrap">${statusChip(r.status)}${wd?hrChip(r)+relChip(r):''}</div>
     <dl class="kv">${(trip?tripKv(r):[['Requestor',offName(r)],['Date of request',fmt(r.date)]]).map(kv).join('')}${kv(['Email',j.email])}${kv(['Filed on',fmtDT(r.filedAt)])}
     <div><dt>Status</dt><dd>${esc(r.status)}${r.decidedAt?` by ${decider(r)} · ${fmtTs(r.decidedAt)}`:''}</dd></div><div><dt>Email to ${C.who}</dt><dd>${esc(offMail(col,r))}</dd></div>
-    ${h1?`<div><dt>Custodian approval</dt><dd>${r.hrApproval?'In the HRIS':esc(h1.by)+' on Jotform'} · ${fmtTs(h1.at)}${h1.remarks||h1.comment?`<br>“${esc(h1.remarks||h1.comment)}”`:''}</dd></div>`:''}${r.released?`<div><dt>Released</dt><dd style="white-space:pre-wrap">${fmtTs(r.released.at)}${r.released.via==='jotform'?' · marked complete in Jotform':''}${r.released.qty?`\nQuantity released: ${esc(r.released.qty)}`:''}${r.released.remarks?`\n${esc(r.released.remarks)}`:''}</dd></div>`:''}
+    ${h1?`<div><dt>Custodian approval</dt><dd>${r.hrApproval?'In the HRIS':esc(h1.by)+' on Jotform'} · ${fmtTs(h1.at)}${h1.remarks||h1.comment?`<br>“${esc(h1.remarks||h1.comment)}”`:''}</dd></div>`:''}${r.released?`<div><dt>Released</dt><dd style="white-space:pre-wrap">${fmtTs(r.released.at)}${r.released.via==='jotform'?' · marked complete in Jotform':''}${r.released.qty?`\nQuantity released: ${esc(r.released.qty)}`:''}${r.released.remarks?`\n${esc(r.released.remarks)}`:''}</dd></div>${stockSay(r)?`<div><dt>Stock room</dt><dd style="white-space:pre-wrap">${esc(stockSay(r))}</dd></div>`:''}`:''}
     ${r.remarks?`<div style="grid-column:1/-1"><dt>${wd&&r.decidedName!=='Owner'?'Remarks':'Owner remarks'}</dt><dd style="white-space:pre-wrap">${esc(r.remarks)}</dd></div>`:''}</dl>
     ${trip?`<section class="sect"><h4>Attachments</h4>${(r.attachments||[]).length?attList(col,r):'<p class="help" style="margin:0;color:var(--muted)">No file attached.</p>'}</section>`:`<section class="sect"><h4>Items requested</h4>${wd?wdTable(r):prTable(r)}</section>${wd?`<section class="sect"><h4>Attachments</h4>${attList(col,r)}</section>`:''}`}
     ${j.submissionId?`<p style="margin:8px 0 0"><a class="link" href="https://www.jotform.com/inbox/${JF_FORMS[col]}/${esc(j.submissionId)}" target="_blank" rel="noopener">${ic('ext')}Open in Jotform</a></p>`:''}`,
-    foot:`<button type="button" class="btn ghost left" data-close>Close</button>${canRelease(r)?`<button type="button" class="btn" data-write data-act="wd-release" data-id="${r.id}">Mark as released</button>`:''}${r.status==='Pending'&&canDecide(col)&&(!wd||myTurn(r))?`<button type="button" class="btn bad-ghost" data-write id="of-dec">Decline</button><button type="button" class="btn ok" data-write id="of-app">Approve</button>`:''}`,
+    foot:`<button type="button" class="btn ghost left" data-close>Close</button>${canRelease(r)?`<button type="button" class="btn" data-write data-act="wd-release" data-id="${r.id}">Mark as released</button>`:canFixStock(r)?`<button type="button" class="btn" data-write data-act="wd-release" data-id="${r.id}">Deduct from stock</button>`:''}${r.status==='Pending'&&canDecide(col)&&(!wd||myTurn(r))?`<button type="button" class="btn bad-ghost" data-write id="of-dec">Decline</button><button type="button" class="btn ok" data-write id="of-app">Approve</button>`:''}`,
     onOpen:f=>{const b=(s,st)=>{const el=f.querySelector(s);if(el)el.onclick=()=>decideOffice(id,col+':'+st)};b('#of-app','Approved');b('#of-dec','Declined')}});
   resolveNames();
 }
 // the custodian hands over the items of an approved withdrawal
 function releaseWd(id){
-  const r=S.withdrawals.find(x=>x.id===id);if(!r||!canRelease(r))return;
+  const r=S.withdrawals.find(x=>x.id===id);if(!r)return;if(stockOn()&&(canRelease(r)||canFixStock(r)))return releaseStock(r);if(!canRelease(r))return;
   openModal({title:'Mark as released',submitLabel:'Mark as released',submitClass:'ok',
     body:`<dl class="summary"><dt>Requestor</dt><dd>${esc(offName(r))}</dd><dt>Date of request</dt><dd>${fmt(r.date)}</dd></dl>${wdTable(r)}`+
       field({id:'wd-q',name:'qty',label:'Quantity released',req:1,value:'All items as requested',help:'If you released less, type what was given, for example: Bond paper 1 of 2.'})+field({id:'wd-r',name:'remarks',label:'Custodian remarks (optional)',type:'textarea',attrs:'style="min-height:70px"'}),
     onSubmit:async fd=>{const now=S.withdrawals.find(x=>x.id===id);if(!now||!canRelease(now)){toast('This withdrawal was already released.',{kind:'bad'});return}
       const prev=clone(now);await save('withdrawals',{...clone(now),released:{at:new Date().toISOString(),by:MEID,via:'hris',qty:String(fd.get('qty')).trim(),remarks:String(fd.get('remarks')||'').trim()}});
       toast(`Withdrawal of ${offName(now)} marked as released.`,{undo:()=>save('withdrawals',prev)})}});
+}
+// the same, with the items deducted from the Stock Room Inventory sheet
+function releaseStock(r){
+  const id=r.id,fix=!!r.released,done=fix&&r.released.stock?r.released.stock.lines.filter(l=>l.status==='ok'||l.status==='already').map(l=>l.key):[];
+  // when correcting, only the items that were not deducted
+  const rows=fix&&(r.released.lines||[]).length?r.released.lines.filter(l=>!done.includes(l.key)).map(l=>({item:l.item,qty:`${l.qty} ${l.unit}`,key:l.key})):(r.items||[]).filter(i=>i.item);
+  const opts=k=>`<option value="">Choose the stock item…</option><option value="-">Not from the stock room (do not deduct)</option>`+[...STOCK.items].sort((a,b)=>a.item.localeCompare(b.item)).map(x=>`<option value="${esc(x.key)}" ${x.key===k?'selected':''} ${done.includes(x.key)?'disabled':''}>${esc(x.item)} (${esc(x.unit)}) · ${stockLeft(x.key,id)} left</option>`).join('');
+  openModal({title:fix?'Deduct from stock':'Mark as released',wide:1,submitLabel:fix?'Deduct from stock':'Mark as released',submitClass:'ok',
+    body:`<dl class="summary"><dt>Requestor</dt><dd>${esc(offName(r))}</dd><dt>Date of request</dt><dd>${fmt(r.date)}</dd></dl>
+      <div class="field full"><label>Items released</label><div class="tw" style="margin:0"><table class="tbl" style="min-width:640px"><thead><tr><th>Requested</th><th>Stock item</th><th style="width:120px">Quantity given</th></tr></thead><tbody>
+      ${rows.map((i,n)=>{const m=i.key?stockItem(i.key):stockMatch(i),q=stockNum(i.qty);return`<tr data-wl="${n}"><td><b>${esc(i.item)}</b><div class="sub">${esc(i.qty||'')}</div></td><td><select data-k="key" aria-label="Stock item for ${esc(i.item)}" style="width:100%">${opts(m?m.key:'')}</select></td><td><input data-k="qty" type="number" min="0" step="any" aria-label="Quantity given of ${esc(i.item)}" value="${q==null?'':q}"></td></tr>`}).join('')}</tbody></table></div>
+      <p class="help">The quantity is counted in the stock item’s unit. Type 0 if the item was not given. The Stock Room Inventory sheet is updated within about 5 minutes.</p></div>`+
+      field({id:'wd-r',name:'remarks',label:'Custodian remarks (optional)',type:'textarea',value:fix?r.released.remarks||'':'',attrs:'style="min-height:70px"'}),
+    onSubmit:async(fd,f)=>{
+      const now=S.withdrawals.find(x=>x.id===id);if(!now||!(fix?canFixStock(now):canRelease(now))){toast(fix?'This was already updated.':'This withdrawal was already released.',{kind:'bad'});return}
+      const lines=[],said=[];
+      for(const tr of f.querySelectorAll('[data-wl]')){
+        const i=rows[+tr.dataset.wl],ke=tr.querySelector('[data-k=key]'),qe=tr.querySelector('[data-k=qty]'),q=Math.round(+qe.value*1e4)/1e4;
+        if(qe.value.trim()===''||!(q>=0)){setErr(qe,`Type the quantity given of ${i.item}. Type 0 if none.`);return false}
+        if(q===0){said.push(`${i.item}: none`);continue}
+        if(!ke.value){setErr(ke,`Choose the stock item for ${i.item}.`);return false}
+        if(ke.value==='-'){said.push(`${q} × ${i.item}`);continue}
+        const x=stockItem(ke.value);if(!x){setErr(ke,'This item is no longer in the sheet. Choose another one.');return false}
+        const same=lines.find(l=>l.key===x.key),sum=Math.round(((same?same.qty:0)+q)*1e4)/1e4,left=stockLeft(x.key,id);
+        if(sum>left){setErr(qe,`Only ${left} ${x.unit} of ${x.item} left.`);return false}
+        if(same)same.qty=sum;else lines.push({key:x.key,item:x.item,unit:x.unit,qty:q});said.push(`${q} ${x.unit} × ${x.item}`);
+      }
+      const prev=clone(now),old=fix?clone(now.released):{},keep=fix?(old.lines||[]).filter(l=>done.includes(l.key)):[];
+      const rel={...old,at:fix?old.at:new Date().toISOString(),by:fix?old.by:MEID,via:fix?old.via:'hris',qty:fix?[...keep.map(l=>`${l.qty} ${l.unit} × ${l.item}`),...said].join(', '):said.join(', '),remarks:String(fd.get('remarks')||'').trim(),lines:keep.concat(lines)};
+      delete rel.stock;delete rel.noStock;if(!rel.lines.length)rel.noStock=true;
+      await save('withdrawals',{...clone(now),released:rel});
+      toast(rel.lines.length?`Released. The stock of ${lines.length} item${lines.length===1?'':'s'} will be deducted within about 5 minutes.`:'Released. Nothing is deducted from the stock.',{undo:()=>{const c=S.withdrawals.find(x=>x.id===id);if(c&&c.released&&c.released.stock)return toast('The stock was already deducted, so this cannot be undone here.',{kind:'bad'});return save('withdrawals',prev)}});
+    }});
 }
 function decideOffice(id,k){
   const[col,status]=k.split(':'),C=OFF[col],rec=S[col].find(x=>x.id===id),dec=status==='Declined';if(!rec)return;
@@ -3557,14 +3611,14 @@ function myFile(kind){
   const T=(id,name,label,o={})=>field({id:'mr-'+id,name,label,...o}),att=`<div class="field full"><label for="mr-att">Attachments (optional)</label><input id="mr-att" name="att" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp"><p class="help">PDF, JPG or PNG. Up to 3 files, 5 MB each.${kind==='permits'?' For sick leave, attach the medical or fit-to-work certificate.':''}</p></div>`;
   const used=new Set(MYD.permits.filter(p=>p.status!=='Declined').map(p=>p.leaveId)),lv=MYD.leaves.filter(l=>l.status!=='Declined'&&!used.has(l.id));
   if(kind==='permits'&&!lv.length)return toast('A permit to work is for returning from a leave. File the leave first.',{kind:'bad'});
-  const wline=()=>`<div class="pr-line" style="display:grid;grid-template-columns:2fr 1fr 2fr auto;gap:8px;align-items:center;min-width:520px">${[['item','Item'],['qty','Quantity'],['purpose','Remarks']].map(([k,l])=>`<input data-k="${k}" type="text" aria-label="${l}" placeholder="${k==='qty'?'Quantity, e.g. 1 box':l}">`).join('')}<button type="button" class="icon-btn" data-x aria-label="Remove item">${ic('x')}</button></div>`;
+  const wline=()=>`<div class="pr-line" style="display:grid;grid-template-columns:2fr 1fr 2fr auto;gap:8px;align-items:center;min-width:520px">${[['item','Item'],['qty','Quantity'],['purpose','Remarks']].map(([k,l])=>`<input data-k="${k}" type="text" ${k==='item'?'list="mr-stock"':''} aria-label="${l}" placeholder="${k==='qty'?'Quantity, e.g. 1 box':k==='item'?'Type to search the item':l}">`).join('')}<button type="button" class="icon-btn" data-x aria-label="Remove item">${ic('x')}</button></div>`;
   const item=()=>kind==='withdrawals'?wline():`<div class="pr-line" style="display:grid;grid-template-columns:2fr .7fr .8fr 1fr 2fr auto;gap:8px;align-items:center;min-width:640px">${[['item','Item','text'],['qty','Qty','number'],['unit','Unit','text'],['price','Unit price','number'],['purpose','Purpose','text']].map(([k,l,y])=>`<input data-k="${k}" type="${y}" ${y==='number'?'min="0" step="any"':''} aria-label="${l}" placeholder="${l}">`).join('')}<button type="button" class="icon-btn" data-x aria-label="Remove item">${ic('x')}</button></div>`;
   const body={
     leaves:()=>T('type','type','Leave type',{type:'select',req:1,opts:LEAVE_TYPES})+T('from','from','From',{type:'date',req:1,value:t})+T('to','to','To',{type:'date',req:1,value:t})+T('reason','reason','Reason',{type:'textarea',full:1,req:1})+`<p class="help full" id="mr-info" style="margin:0;font-weight:600;grid-column:1/-1"></p>`+att,
     overtime:()=>T('date','date','Date of overtime',{type:'date',req:1,value:t})+T('hours','hours','Hours',{type:'number',req:1,attrs:'min="0.5" max="24" step="0.5"'})+T('reason','reason','Reason',{type:'textarea',full:1,req:1}),
     permits:()=>T('leave','leaveId','Leave you are returning from',{type:'select',req:1,full:1,opts:lv.map(l=>[l.id,`${l.type} · ${fmt(l.from)} – ${fmt(l.to)} (${l.status})`]),value:lv[0].id})+T('ret','returnDate','Date returning to work',{type:'date',req:1,value:nextWorkday(lv[0].to)})+T('note','note','Note (optional)',{type:'textarea',full:1})+att,
     trips:()=>T('date','date','Date of departure',{type:'date',req:1,value:t})+T('time','time','Time of departure',{type:'time',req:1})+T('veh','vehicle','Vehicle',{req:1})+T('plate','plate','Plate number')+T('mil','mileage','Mileage before trip')+T('pass','passengers','Passenger(s)')+T('dest','destination','Destination(s)',{req:1,full:1})+T('purp','purpose','Purpose of trip',{type:'textarea',req:1,full:1})+att,
-    withdrawals:()=>`<div class="field full" id="mr-items"><label>Items to withdraw</label><div style="overflow:auto"><div id="mr-lines" style="display:grid;gap:8px;padding:2px">${item()}</div></div><div style="margin-top:8px"><button type="button" class="btn sm ghost" id="mr-add">${ic('plus')}Add item</button></div></div>`+att,
+    withdrawals:()=>`<div class="field full" id="mr-items"><datalist id="mr-stock">${(MYD.stockItems||[]).map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist><label>Items to withdraw</label><div style="overflow:auto"><div id="mr-lines" style="display:grid;gap:8px;padding:2px">${item()}</div></div><div style="margin-top:8px"><button type="button" class="btn sm ghost" id="mr-add">${ic('plus')}Add item</button></div></div>`+att,
     purchases:()=>`<div class="field full" id="mr-items"><label>Items</label><div style="overflow:auto"><div id="mr-lines" style="display:grid;gap:8px">${item()}</div></div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><button type="button" class="btn sm ghost" id="mr-add">${ic('plus')}Add item</button><b id="mr-total" class="num"></b></div></div>`
   }[kind]();
   const lines=f=>[...f.querySelectorAll('.pr-line')].map(r=>Object.fromEntries([...r.querySelectorAll('[data-k]')].map(i=>[i.dataset.k,i.value.trim()])));
@@ -5987,6 +6041,7 @@ async function init(){
     DB=db;MODE='db';const got=new Set();
     $('#syncdot').classList.add('live');$('#synctext').textContent='Records are saved and shared with your HR team.';
     db.doc('config/attendance').onSnapshot(s=>{const d=s.exists?s.data():null;ATTSET={...ATT_DEF,...(d||{})};if(MODE==='db')refresh()},()=>{});
+    db.doc('config/stock').onSnapshot(s=>{STOCK=(s.exists&&s.data())||{items:[]};if(MODE==='db'&&route==='withdrawals')refresh()},()=>{});
     db.doc('config/employeepage').onSnapshot(s=>{EMPPAGE=(s.exists&&s.data())||null;if(MODE==='db'&&(route==='settings'||route==='employees'))refresh()},()=>{});
     db.doc('config/applabels').onSnapshot(s=>{APPLBL=(s.exists&&s.data())||{options:[]};if(MODE==='db'&&route==='applicants')refresh()},()=>{});
     db.doc('config/app').onSnapshot(s=>{const was=DEMO;DEMO=!!(s.exists&&s.data()&&s.data().demo);const bar=$('#demobar');bar.hidden=!DEMO;
