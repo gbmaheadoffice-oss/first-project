@@ -3458,7 +3458,8 @@ VIEWS.settings=function(){
    and the server function hris-me sends the employee only those parts. */
 const EP_PARTS=[['memos','Memos','read and acknowledge memos'],['leaves','Leaves','status of their leave requests'],['permits','Permits to work','status of their permits to work'],['overtime','Overtime','status of their overtime requests'],
   ['profile','My 201 details','their own 201 file: employment, pay, personal details, government IDs, requirements'],['credits','Leave credits','leave credits left'],
-  ['file_leaves','File leave','in the page itself; goes to HR, then the Owner'],['file_overtime','File overtime','in the page itself; goes to HR, then the Owner'],['file_permits','File permit to work','in the page itself, after a leave']];
+  ['file_leaves','File leave','in the page itself; goes to HR, then the Owner'],['file_overtime','File overtime','in the page itself; goes to HR, then the Owner'],['file_permits','File permit to work','in the page itself, after a leave'],
+  ['file_purchases','File purchase requisition','in the page itself; goes to the Owner'],['file_withdrawals','File withdrawal','in the page itself; goes to the Custodian, then the Owner']];
 const EP_DEFAULT=['memos','leaves','permits','overtime'];
 let EMPPAGE=null;
 const epDefault=()=>EMPPAGE&&Array.isArray(EMPPAGE.parts)?EMPPAGE.parts:EP_DEFAULT;

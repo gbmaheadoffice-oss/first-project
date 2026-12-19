@@ -105,6 +105,8 @@ input[type=file]{font-size:15px;font-weight:400}
 .kv dt{color:var(--muted);font-size:13.5px}.kv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .sect+.sect{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
 .sect h3{font-size:13.5px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+fieldset.line{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;display:flex;flex-direction:column;gap:10px}
+fieldset.line legend{font-weight:700;padding:0 6px}
 .big{font-size:34px;font-weight:800;line-height:1.1;margin:0}.big.neg{color:var(--bad)}
 </style>
 </head>
@@ -180,7 +182,7 @@ async function signOut(){await sb.auth.signOut();showLogin({kind:'ok',text:'You 
 
 /* ---------- the employee's page ---------- */
 let D=null,tab='memos';
-const CHIP={Pending:'warn',Approved:'ok',Issued:'ok',Declined:'bad',Cancelled:'',Canceled:''};
+const CHIP={Pending:'warn',Approved:'ok',Issued:'ok',Released:'ok',Declined:'bad',Cancelled:'',Canceled:''};
 const chip=s=>`<span class="chip ${CHIP[s]||''}">${esc(s==='Pending'?'Waiting for approval':s||'—')}</span>`;
 async function load(){
   try{
@@ -232,6 +234,7 @@ function creditsHtml(){
 function draw(){
   const e=D.employee,unread=has('memos')?D.memos.filter(m=>!m.ackAt).length:0;
   const tabs=[['memos','Memos',unread,has('memos')],['leaves','Leaves',0,has('leaves')||can('leaves')||can('permits')],['permits','Permits to work',0,has('permits')||can('permits')],['overtime','Overtime',0,has('overtime')||can('overtime')],
+    ['purchases','Purchase requisitions',0,can('purchases')],['withdrawals','Withdrawals',0,can('withdrawals')],
     ['credits','Leave credits',0,!!D.credits],['profile','My 201',0,!!D.profile]].filter(t=>t[3]);
   if(tabs.length&&!tabs.some(t=>t[0]===tab))tab=tabs[0][0];
   const lists={
@@ -239,17 +242,19 @@ function draw(){
     leaves:()=>D.leaves.length?D.leaves.map(l=>`<div class="item"><div class="grow"><span class="nm">${esc(l.type||'Leave')}</span><div class="meta">${fmt(l.from)}${l.to&&l.to!==l.from?` – ${fmt(l.to)}`:''}${l.days!=null?` · ${l.days} day${l.days==1?'':'s'}`:''}${l.unpaidDays?` · ${l.unpaidDays} without pay`:''}</div>${l.remarks?`<div class="meta">HR remarks: ${esc(l.remarks)}</div>`:''}</div>${chip(l.status)}</div>`).join(''):'<p class="empty">No leave requests yet.</p>',
     permits:()=>D.permits.length?D.permits.map(p=>`<div class="item"><div class="grow"><span class="nm">Return to work on ${fmt(p.returnDate)||'—'}</span><div class="meta">${p.no?esc(p.no)+' · ':''}after ${esc((p.leaveType||'').toLowerCase())} leave ${fmt(p.leaveFrom)}${p.leaveTo&&p.leaveTo!==p.leaveFrom?` – ${fmt(p.leaveTo)}`:''}</div></div>${chip(p.status==='Approved'?'Issued':p.status)}</div>`).join(''):'<p class="empty">No permits to work yet.</p>',
     overtime:()=>D.overtime.length?D.overtime.map(o=>`<div class="item"><div class="grow"><span class="nm">${fmt(o.date)} · ${o.hours} hour${o.hours===1?'':'s'}</span>${o.reason?`<div class="meta">${esc(o.reason)}</div>`:''}</div>${chip(o.status)}</div>`).join(''):'<p class="empty">No overtime requests yet.</p>',
+    purchases:()=>(D.purchases||[]).length?D.purchases.map(r=>`<div class="item"><div class="grow"><span class="nm">${esc(r.items.slice(0,3).join(', ')+(r.items.length>3?` and ${r.items.length-3} more`:''))}</span><div class="meta">${fmt(r.date)} · Total ${peso(r.total)||'₱0.00'}</div>${r.remarks?`<div class="meta">Owner remarks: ${esc(r.remarks)}</div>`:''}</div>${chip(r.status)}</div>`).join(''):'<p class="empty">No purchase requisitions yet.</p>',
+    withdrawals:()=>(D.withdrawals||[]).length?D.withdrawals.map(r=>`<div class="item"><div class="grow"><span class="nm">${esc(r.items.slice(0,4).join(', ')+(r.items.length>4?` and ${r.items.length-4} more`:''))}</span><div class="meta">${fmt(r.date)}${r.status==='Pending'&&r.hrOk?' · Custodian approved, waiting for the Owner':''}${r.released?` · Released ${esc(fmtTs(r.released))}`:''}</div>${r.remarks?`<div class="meta">Remarks: ${esc(r.remarks)}</div>`:''}</div>${chip(r.released?'Released':r.status)}</div>`).join(''):'<p class="empty">No withdrawals yet.</p>',
     credits:creditsHtml,profile:profileHtml};
   // a request HR lets them file here opens a form on this page; otherwise the Jotform form, as before
   const K=[['leaves','Leave','leave'],['permits','Permit to work','permit'],['overtime','Overtime request','overtime']];
-  const fileBtns=K.map(([k,l,f])=>can(k)?`<button class="btn" data-new="${k}">${l}</button>`:has(k)?`<a class="btn ghost" href="${esc(D.forms[f])}" target="_blank" rel="noopener">${l} form</a>`:'').filter(Boolean);
-  const native=K.some(([k])=>can(k)),jot=K.some(([k])=>!can(k)&&has(k));
+  const fileBtns=[...K,['purchases','Purchase requisition',''],['withdrawals','Withdrawal','']].map(([k,l,f])=>can(k)?`<button class="btn" data-new="${k}">${l}</button>`:has(k)?`<a class="btn ghost" href="${esc(D.forms[f])}" target="_blank" rel="noopener">${l} form</a>`:'').filter(Boolean);
+  const native=['leaves','permits','overtime'].some(can),jot=K.some(([k])=>!can(k)&&has(k));
   app.innerHTML=`<header class="top"><div class="in">${brand}<button class="out" id="so">Sign out</button></div></header>
   <main>
     <section class="card" aria-label="Your details"><h1>Hello, ${esc(e.firstName||e.name)}!</h1><p class="sub">${esc(e.name)} · ${esc(e.empNo)}</p><p class="sub">${esc(e.position||'')}${e.client?` · ${esc(e.client)}`:''}${e.site?` (${esc(e.site)})`:''}</p></section>
     ${unread?`<div class="msg bad" role="status">You have ${unread} new memo${unread===1?'':'s'}. Please open and acknowledge ${unread===1?'it':'them'}.</div>`:''}
     ${fileBtns.length?`<section class="card"><h2>File a request</h2><div class="forms">${fileBtns.join('')}</div>
-      <p class="note" style="margin-top:10px">${native?'Requests filed here go to HR, then to the Owner for approval. ':''}${jot?'Requests filed in a form show up below within about 5 minutes.':''}</p></section>`:''}
+      <p class="note" style="margin-top:10px">${native?'Leave, permit to work and overtime requests go to HR, then to the Owner. ':''}${can('purchases')?'Purchase requisitions go to the Owner. ':''}${can('withdrawals')?'Withdrawals go to the Custodian, then to the Owner. ':''}${jot?'Requests filed in a form show up below within about 5 minutes.':''}</p></section>`:''}
     ${tabs.length?`<div class="tabs" role="tablist">${tabs.map(([k,l,n])=>`<button role="tab" aria-selected="${tab===k}" data-tab="${k}">${l}${n?` <span class="cnt">${n}</span>`:''}</button>`).join('')}</div>
     <section class="card" role="tabpanel">${['credits','profile'].includes(tab)?lists[tab]():`<div class="list">${lists[tab]()}</div>`}</section>`
     :'<section class="card"><p class="empty">There is nothing to show on your page yet. Please contact GBMA HR.</p></section>'}
@@ -278,7 +283,12 @@ function fileForm(kind){
   const att=F('att','Attachments (optional)','<input id="ff-att" name="att" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp">',`PDF, JPG or PNG. Up to 3 files, 5 MB each.${kind==='permits'?' For sick leave, attach the medical or fit-to-work certificate.':''}`);
   const used=new Set(D.permits.filter(p=>p.status!=='Declined').map(p=>p.leaveId)),lv=D.leaves.filter(l=>l.status!=='Declined'&&!used.has(l.id));
   if(kind==='permits'&&!lv.length)return alertMsg('A permit to work is for coming back from a leave. File the leave first.');
-  const title={leaves:'File a leave',overtime:'File overtime',permits:'File a permit to work'}[kind];
+  const title={leaves:'File a leave',overtime:'File overtime',permits:'File a permit to work',purchases:'File a purchase requisition',withdrawals:'File a withdrawal'}[kind];
+  // one block per item (fits a phone screen)
+  const IT=kind==='purchases'?[['item','Item','text'],['qty','Quantity','number'],['unit','Unit (e.g. pcs, box)','text'],['price','Unit price (₱)','number'],['purpose','Purpose','text']]
+    :[['item','Item','text'],['qty','Quantity (e.g. 1 box)','text'],['purpose','Remarks (optional)','text']];
+  const line=()=>`<fieldset class="line"><legend>Item</legend>${IT.map(([k,l,y])=>`<label>${l}<input data-k="${k}" type="${y}" ${y==='number'?'min="0" step="any" inputmode="decimal"':''} maxlength="${k==='purpose'?300:200}"></label>`).join('')}<button type="button" class="btn ghost" data-x>Remove this item</button></fieldset>`;
+  const items=`<div id="ff-lines" class="fg">${line()}</div><button type="button" class="btn ghost" id="ff-add">+ Add another item</button>${kind==='purchases'?'<p class="note" id="ff-total" style="font-weight:700;color:var(--ink)"></p>':''}`;
   const body={
     leaves:()=>F('type','Leave type',`<select id="ff-type" name="type" required><option value="">Choose…</option>${(D.leaveTypes||[]).map(x=>`<option>${esc(x)}</option>`).join('')}</select>`)+
       F('from','From',`<input id="ff-from" name="from" type="date" required value="${t}">`)+`<span id="ff-towrap">${F('to','To',`<input id="ff-to" name="to" type="date" required value="${t}">`)}</span>`+
@@ -286,10 +296,13 @@ function fileForm(kind){
     overtime:()=>F('date','Date of overtime',`<input id="ff-date" name="date" type="date" required value="${t}">`)+F('hours','Hours','<input id="ff-hours" name="hours" type="number" min="0.5" max="24" step="0.5" required inputmode="decimal">')+
       F('reason','Reason','<textarea id="ff-reason" name="reason" required maxlength="1000"></textarea>'),
     permits:()=>F('leave','Leave you are coming back from',`<select id="ff-leave" name="leaveId" required>${lv.map(l=>`<option value="${esc(l.id)}">${esc(l.type)} · ${fmt(l.from)} – ${fmt(l.to)} (${esc(l.status==='Pending'?'waiting for approval':l.status.toLowerCase())})</option>`).join('')}</select>`)+
-      F('ret','Date returning to work',`<input id="ff-ret" name="returnDate" type="date" required value="${nextWorkday(lv[0].to)}">`)+F('note','Note (optional)','<textarea id="ff-note" name="note" maxlength="1000"></textarea>')+att
+      F('ret','Date returning to work',`<input id="ff-ret" name="returnDate" type="date" required value="${nextWorkday(lv[0].to)}">`)+F('note','Note (optional)','<textarea id="ff-note" name="note" maxlength="1000"></textarea>')+att,
+    purchases:()=>items,withdrawals:()=>items+att
   }[kind]();
+  const who=kind==='purchases'?'This goes to the Owner for approval.':kind==='withdrawals'?'This goes to the Custodian, then to the Owner for approval.':'This goes to HR, then to the Owner for approval.';
+  const lines=()=>[...f.querySelectorAll('.line')].map(x=>Object.fromEntries([...x.querySelectorAll('[data-k]')].map(i=>[i.dataset.k,i.value.trim()]))).filter(i=>Object.values(i).some(Boolean));
   dlg.innerHTML=`<form novalidate><div class="dh"><h2 id="dlg-t">${title}</h2><button class="x" type="button" id="dx" aria-label="Close">×</button></div>
-    <div class="db fg"><div id="ff-err"></div>${body}<p class="note">This goes to HR, then to the Owner for approval. You will see the decision on this page.</p></div>
+    <div class="db fg"><div id="ff-err"></div>${body}<p class="note">${who} You will see the decision on this page.</p></div>
     <div class="df"><button class="btn" type="submit">Submit for approval</button><button class="btn ghost" type="button" id="dc">Cancel</button></div></form>`;
   const f=dlg.querySelector('form'),err=m=>{f.querySelector('#ff-err').innerHTML=`<div class="msg bad" role="alert">${esc(m)}</div>`;f.querySelector('#ff-err').scrollIntoView({block:'nearest'})};
   dlg.querySelector('#dx').onclick=dlg.querySelector('#dc').onclick=()=>dlg.close();
@@ -297,9 +310,13 @@ function fileForm(kind){
       const n=part?.5:workdays(f.from.value,f.to.value),c=D.credits,sil=c&&!c.office&&['Vacation','Sick'].includes(f.type.value)&&c.sil&&c.sil.eligible?c.sil:null;
       f.querySelector('#ff-info').textContent=f.from.value?`${n} day${n===1?'':'s'}${part?'':' (Sundays not counted)'}${sil?` · ${f2(sil.available)} leave credit${sil.available===1?'':'s'} left`:''}`:''};
     f.addEventListener('change',u);u()}
+  if(kind==='purchases'||kind==='withdrawals'){const box=f.querySelector('#ff-lines'),sum=()=>{const x=f.querySelector('#ff-total');if(x)x.textContent='Total: '+(peso(lines().reduce((s,i)=>s+(+i.qty||0)*(+i.price||0),0))||'₱0.00')};
+    f.querySelector('#ff-add').onclick=()=>{if(kind==='withdrawals'&&box.children.length>=10)return err('Up to 10 items in one withdrawal. File another one for the rest.');box.insertAdjacentHTML('beforeend',line());box.lastElementChild.querySelector('input').focus()};
+    box.addEventListener('click',ev=>{const b=ev.target.closest('[data-x]');if(b&&box.children.length>1){b.closest('.line').remove();sum()}});box.addEventListener('input',sum);sum()}
   if(kind==='permits')f.leaveId.addEventListener('change',()=>{const l=lv.find(x=>x.id===f.leaveId.value);if(l)f.returnDate.value=nextWorkday(l.to)});
   f.onsubmit=async ev=>{ev.preventDefault();
-    const fd=new FormData(f),data=Object.fromEntries([...fd.entries()].filter(([k])=>k!=='att'));
+    const fd=new FormData(f),data=kind==='purchases'||kind==='withdrawals'?{items:lines()}:Object.fromEntries([...fd.entries()].filter(([k])=>k!=='att'));
+    if(data.items){if(!data.items.length)return err('Add at least one item.');const bad=data.items.find(i=>!i.item||!i.qty);if(bad)return err(bad.item?`Type the quantity of ${bad.item}.`:'Type the name of each item.')}
     const miss=[...f.querySelectorAll('[required]')].find(x=>!x.closest('[hidden]')&&!String(x.value).trim());
     if(miss){err('Please fill in '+(miss.closest('label').firstChild.textContent.trim())+'.');miss.focus();return}
     if(kind==='leaves'&&data.to<data.from)return err('The end date must be on or after the start date.');
@@ -310,7 +327,7 @@ function fileForm(kind){
     try{await call({action:'file',kind,data,files:await Promise.all(pick.map(readFile))})}
     catch(e){if(e.handled)return dlg.close();b.disabled=false;b.textContent='Submit for approval';return err(e.message||'This was not sent. Try again.')}
     dlg.close();tab=kind;await load();
-    app.querySelector('main').insertAdjacentHTML('afterbegin',`<div class="msg ok" role="status">Sent. Your ${kind==='leaves'?'leave':kind==='overtime'?'overtime request':'permit to work'} is waiting for approval.</div>`);
+    app.querySelector('main').insertAdjacentHTML('afterbegin',`<div class="msg ok" role="status">Sent. Your ${{leaves:'leave',overtime:'overtime request',permits:'permit to work',purchases:'purchase requisition',withdrawals:'withdrawal'}[kind]} is waiting for approval.</div>`);
   };
   dlg.showModal();f.querySelector('input,select,textarea').focus();
 }

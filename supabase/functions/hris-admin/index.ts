@@ -85,7 +85,7 @@ const empView = (u: any) => u ? ({ id: u.id, active: !u.banned_until || new Date
   createdAt: u.created_at, mustChange: u.app_metadata?.must_change === true, parts: Array.isArray(u.app_metadata?.emp_parts) ? u.app_metadata.emp_parts : null }) : null;
 // what employee page accounts may see (hris-me reads them): the default for everyone in config/employeepage, or one
 // employee's own list in app_metadata.emp_parts (null = the default)
-const EMP_PARTS = ["memos", "leaves", "permits", "overtime", "profile", "credits", "file_leaves", "file_overtime", "file_permits"];
+const EMP_PARTS = ["memos", "leaves", "permits", "overtime", "profile", "credits", "file_leaves", "file_overtime", "file_permits", "file_purchases", "file_withdrawals"];
 const cleanParts = (p: unknown) => EMP_PARTS.filter((k) => Array.isArray(p) && p.includes(k));
 
 Deno.serve(async (req) => {

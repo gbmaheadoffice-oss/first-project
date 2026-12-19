@@ -77,7 +77,7 @@ const STAFF = ["admin", "staff", "viewer", "self"];
 const isStaff = (u: Doc) => STAFF.includes(s(u.app_metadata?.hris_role) || "staff");
 // Employee page accounts: HR chooses what they see. The default for everyone is in config/employeepage (parts);
 // app_metadata.emp_parts on one account replaces it for that employee. file_* = may file that request on the page.
-const EMP_PARTS = ["memos", "leaves", "permits", "overtime", "profile", "credits", "file_leaves", "file_overtime", "file_permits"];
+const EMP_PARTS = ["memos", "leaves", "permits", "overtime", "profile", "credits", "file_leaves", "file_overtime", "file_permits", "file_purchases", "file_withdrawals"];
 const EMP_DEFAULT = ["memos", "leaves", "permits", "overtime"];
 async function empParts(u: Doc): Promise<string[]> {
   let p = u.app_metadata?.emp_parts;
@@ -86,7 +86,7 @@ async function empParts(u: Doc): Promise<string[]> {
 }
 const mayFile = (u: Doc, parts: string[] = []): string[] =>
   isStaff(u) ? (Array.isArray(u.app_metadata?.self_file) ? KINDS.filter((k) => u.app_metadata.self_file.includes(k)) : [])
-  : ["leaves", "overtime", "permits"].filter((k) => parts.includes("file_" + k));
+  : ["leaves", "overtime", "permits", "purchases", "withdrawals"].filter((k) => parts.includes("file_" + k));
 
 // ---------- leave credits, the same rules as the HRIS (hris/index.html, "Leave credits") ----------
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
@@ -349,7 +349,8 @@ Deno.serve(async (req) => {
       const has = (k: string) => parts.includes(k);
       // a list shows when HR lets the employee see it or file it (a permit to work is filed for one of their leaves)
       const show = { leaves: has("leaves") || can.includes("leaves") || can.includes("permits"), permits: has("permits") || can.includes("permits"), overtime: has("overtime") || can.includes("overtime") };
-      const [tr, pu, wd] = staff ? await Promise.all(["trips", "purchases", "withdrawals"].map((k) => docs(k, ["employeeId", empId]))) : [[], [], []];
+      // employee page accounts get their purchase requisitions and withdrawals only when HR lets them file those
+      const [tr, pu, wd] = await Promise.all(["trips", "purchases", "withdrawals"].map((k) => (k === "trips" ? staff : staff || can.includes(k)) ? docs(k, ["employeeId", empId]) : Promise.resolve([] as Doc[])));
       const desc = (k: string) => (a: Doc, b2: Doc) => (s(a[k]) < s(b2[k]) ? 1 : -1);
       return json({
         mustChange: u.app_metadata.must_change === true,
@@ -367,10 +368,10 @@ Deno.serve(async (req) => {
           // same fields as the HRIS records, so the leave credits are computed the same way
           ownLeaves: lv.map((l) => ({ id: l.id, employeeId: empId, type: s(l.type), from: s(l.from), to: s(l.to), days: l.days ?? 0, status: s(l.status), creditDays: l.creditDays ?? null })),
           trips: tr.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), time: s(r.time), vehicle: s(r.vehicle), destination: s(r.destination), purpose: s(r.purpose), status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
-          withdrawals: wd.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), items: (r.items ?? []).map((i: Doc) => [s(i.qty), s(i.item)].filter(Boolean).join(" × ")).filter(Boolean), status: s(r.status), filedAt: s(r.filedAt),
-            hrOk: !!r.hrApproval || (r.jotformDecision?.steps ?? []).some((x: Doc) => x.outcome === "Approved"), released: s(r.released?.at), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
-          purchases: pu.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), items: (r.items ?? []).map((i: Doc) => s(i.item)).filter(Boolean), total: Number(r.total) || 0, status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
         } : {}),
+        withdrawals: wd.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), items: (r.items ?? []).map((i: Doc) => [s(i.qty), s(i.item)].filter(Boolean).join(" × ")).filter(Boolean), status: s(r.status), filedAt: s(r.filedAt),
+          hrOk: !!r.hrApproval || (r.jotformDecision?.steps ?? []).some((x: Doc) => x.outcome === "Approved"), released: s(r.released?.at), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
+        purchases: pu.sort(desc("filedAt")).map((r) => ({ id: r.id, date: s(r.date), items: (r.items ?? []).map((i: Doc) => s(i.item)).filter(Boolean), total: Number(r.total) || 0, status: s(r.status), filedAt: s(r.filedAt), remarks: r.status === "Pending" ? "" : s(r.remarks) })),
         leaves: !show.leaves ? [] : lv.sort(desc("from")).map((l) => ({
           id: l.id, type: s(l.type), from: s(l.from), to: s(l.to), days: l.days ?? null, status: s(l.status), filedAt: s(l.filedAt),
           reason: s(l.reason), remarks: l.status === "Pending" ? "" : s(l.remarks), unpaidDays: l.unpaidDays ?? null, ...(staff ? { hrOk: !!l.hrApproval } : {}),
