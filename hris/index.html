@@ -564,6 +564,7 @@ const P={
   pdf:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   truck:'<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2M15 18H9M19 18h2a1 1 0 0 0 1-1v-3.6a1 1 0 0 0-.2-.6l-3.5-4.4a1 1 0 0 0-.8-.4H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  layers:'<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
   box:'<path d="M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8"/>',
   cart:'<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 2h2l2.7 12.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L22 7H5.1"/>',
   download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
@@ -718,7 +719,7 @@ let ME={role:'',approver:'',access:null}; // the signed-in account's access (Set
 // (sites: null = all). Accounts made before per-part access (no access saved) keep full access, view-only
 // ones without Edit. The database stops view-only accounts from changing records; the rest is applied here.
 const PARTS={approvals:'Approvals',applicants:'Applicants',employees:'201 Files',leaves:'Leave Management',attendance:'Attendance',evaluations:'Evaluations & Regularization',comms:'Company Communications',da:'DA & Grievances',payroll:'Payroll',trips:'Trip Tickets',purchases:'Purchase Requisitions',withdrawals:'Withdrawals'};
-const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',settings:'admin'};
+const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stock:'withdrawals',settings:'admin'};
 const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals'};
 const acc=p=>{
   if(ME.role==='admin')return{view:true,edit:true,sites:null};
@@ -781,7 +782,7 @@ function applyAccessCss(){
   st.textContent=hide.length?hide.map(a=>`[data-act="${a}"]`).join(',')+'{display:none!important}':'';
 }
 const LS='manpower-hris-v1';
-const UI={app:{tab:'New',q:'',pos:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},trip:{tab:'Pending',q:'',from:'',to:''},purch:{tab:'Pending',q:'',from:'',to:''},wdr:{tab:'Pending',q:'',from:'',to:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
+const UI={stk:{tab:'All',q:''},app:{tab:'New',q:'',pos:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},trip:{tab:'Pending',q:'',from:'',to:''},purch:{tab:'Pending',q:'',from:'',to:''},wdr:{tab:'Pending',q:'',from:'',to:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
 
 function persistLocal(){try{localStorage.setItem(LS,JSON.stringify({...S,attset:ATTSET}))}catch(e){}}
 async function save(col,obj){
@@ -937,6 +938,7 @@ const ROUTES={
   trips:{t:'Trip Tickets',nav:'Trip Tickets',icon:'truck'},
   purchases:{t:'Purchase Requisitions',nav:'Purchase Requisitions',icon:'cart'},
   withdrawals:{t:'Withdrawals',nav:'Withdrawals',icon:'box'},
+  stock:{t:'Stock Room',nav:'Stock Room',icon:'layers'},
   settings:{t:'Settings',nav:'Settings',icon:'gear'}
 };
 let route=(location.hash||'').slice(1);if(!ROUTES[route])route='dashboard';
@@ -983,7 +985,7 @@ function renderNav(){
   const glink=(g,n)=>{const G=NAV_GROUPS[g],r=lastOf[g];if(!canView(PART_OF[r]))return'';return`<a href="#${r}" data-act="nav" data-id="${r}" ${groupOf(route)===g?'aria-current="page"':''}>${ic(G.icon)}<span>${G.name}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`};
   $('#nav').innerHTML=(ME.employeeId||ME.role==='self'?link('me'):'')+(ME.role==='self'?'':link('dashboard'))+link('approvals',canView('approvals')?scoped('approvals',()=>approvalItems().filter(x=>!fixedStep()||myTurn(x.r)).length):0)+
    (ME.role==='self'?'':`<button class="grp" data-act="grp" aria-expanded="${groupOpen}" aria-controls="grp1">${ic('clip')}<span>Operations &amp; HR</span><span class="gb num">${tot}</span>${ic('chev','i chev')}</button>
-    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}${link('withdrawals',c.withdrawals)}</div>${glink('pay')}`);
+    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}${link('withdrawals',c.withdrawals)}${link('stock')}</div>${glink('pay')}`);
 }
 function render(focus){
   if(ME.role==='self'&&route!=='me')route='me'; // My Page is all this account has
@@ -1201,6 +1203,46 @@ function offView(col){
 VIEWS.trips=()=>offView('trips');
 VIEWS.purchases=()=>offView('purchases');
 VIEWS.withdrawals=()=>offView('withdrawals');
+/* ---------- Stock Room (user, 2026-12-19): what is left of every item in the Stock Room Inventory sheet (config/stock, sent
+   every 5 minutes by the sheet's script). Releases the sheet has not deducted yet are already taken off. Same access as
+   Withdrawals. The sheet stays the stock's record: stock is added and corrected there. ---------- */
+const STK_LOW=2;
+const stkQty=v=>String(Math.round(v*1e4)/1e4);
+const stkWhen=()=>STOCK.changedAt?fmtTs(STOCK.changedAt):'';
+const stkState=n=>n<=0?'Out of stock':n<=STK_LOW?'Low':'In stock';
+function stkList(){
+  const f=UI.stk,q=f.q.trim().toLowerCase(),all=(STOCK.items||[]).map(x=>({...x,now:stockLeft(x.key)}));
+  const list=all.filter(x=>(f.tab==='All'||stkState(x.now)===f.tab)&&(!q||`${x.item} ${x.unit}`.toLowerCase().includes(q)))
+    .sort((a,b)=>String(a.item).localeCompare(String(b.item))||String(a.unit).localeCompare(String(b.unit)));
+  return{all,list};
+}
+VIEWS.stock=function(){
+  const f=UI.stk;
+  let h=ph('Stock Room',`What is left of each item in the Stock Room Inventory sheet. The sheet sends its counts every 5 minutes${stkWhen()?`; they last changed on <b>${esc(stkWhen())}</b>`:''}. Items released in Withdrawals are taken off right away.`,
+    stockOn()?`<button class="btn ghost" data-act="stk-xlsx">${ic('download')}Download Excel</button>`:'');
+  if(!stockOn())return h+emptyBlock('No stock counts yet','The Stock Room Inventory sheet has not sent its counts. Check its HRIS script (Extensions → Apps Script → Executions).');
+  const{all,list}=stkList(),n=s=>all.filter(x=>stkState(x.now)===s).length;
+  h+=fbtnsHtml('stk.tab','Show items',[['All',all.length,'box',''],['In stock',n('In stock'),'check','ok'],['Low',n('Low'),'alert','warn',`Low (${STK_LOW} or fewer)`],['Out of stock',n('Out of stock'),'x','bad']],f.tab);
+  h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-stk-q','stk.q',f.q,'Search item or unit')}</div>`;
+  if(!list.length)return h+emptyBlock('No items here','Try another tab or search.')+'</section>';
+  const chip=s=>s==='Out of stock'?'<span class="chip bad">Out of stock</span>':s==='Low'?'<span class="chip warn">Low</span>':'<span class="chip ok">In stock</span>';
+  h+=`<div class="tw"><table class="tbl" style="min-width:520px"><thead><tr><th>Item</th><th>Unit</th><th class="r">Left</th><th>Status</th></tr></thead><tbody>${list.map(x=>`<tr><td class="nm" style="overflow-wrap:anywhere">${esc(x.item)}</td><td>${esc(x.unit||'—')}</td><td class="r num"><b>${stkQty(x.now)}</b>${x.now!==x.left?`<div class="sub">${stkQty(x.left)} in the sheet, rest waiting to be deducted</div>`:''}</td><td>${chip(stkState(x.now))}</td></tr>`).join('')}</tbody></table></div>`;
+  return h+`<p class="help" style="margin:10px 0 0">${list.length} of ${all.length} items. To add stock or correct a count, use the Stock Room Inventory sheet.</p></section>`;
+};
+async function stkXlsx(){
+  const{list}=stkList();if(!list.length){toast('There are no items to download.',{kind:'bad'});return}
+  const dl=window.claude&&typeof window.claude.use==='function'?await window.claude.use('downloads').catch(()=>null):null;
+  if(!dl){toast('Excel export is not available in this view.',{kind:'bad'});return}
+  let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
+  const COLS=['ITEM','UNIT','LEFT','STATUS'],body=list.map(x=>[x.item,x.unit||'',Math.round(x.now*1e4)/1e4,stkState(x.now)]);
+  const aoa=xlInfo('STOCK ROOM',[['SHOWING:',UI.stk.tab],['SEARCH:',UI.stk.q.trim()],['COUNTS FROM:',stkWhen()?`Stock Room Inventory sheet, ${stkWhen()}`:'']]).concat([COLS],body);
+  const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[44,16,10,16].map(w=>({wch:w}));
+  ws['!autofilter']={ref:X.utils.encode_range({s:{r:aoa.length-body.length-1,c:0},e:{r:aoa.length-1,c:COLS.length-1}})};
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Stock Room');wb.Props={Title:'Stock Room',Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
+  const name=`GBMA Stock Room ${UI.stk.tab} ${today()}.xlsx`;
+  try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Exported ${list.length} item${list.length===1?'':'s'} to ${name}.`)}
+  catch(err){if(err&&err.code==='declined')toast('Export cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'})}
+}
 const wdTable=r=>`<div class="tw" style="margin:0"><table class="tbl" style="min-width:480px"><thead><tr><th>Item</th><th>Quantity</th>${stockOn()&&r.status!=='Declined'&&!r.released?'<th>Stock left now</th>':''}<th>Remarks</th></tr></thead><tbody>${(r.items||[]).map(i=>`<tr><td class="nm">${esc(i.item||'—')}</td><td class="num">${esc(i.qty||'—')}</td>${stockOn()&&r.status!=='Declined'&&!r.released?`<td class="num">${stockTxt(i)}</td>`:''}<td>${esc(i.purpose||'—')}</td></tr>`).join('')}</tbody></table></div>`;
 const prTable=r=>`<div class="tw" style="margin:0"><table class="tbl" style="min-width:620px"><thead><tr><th>Item</th><th class="r">Qty</th><th>Unit</th><th class="r">Unit Price</th><th class="r">Amount</th><th>Purpose</th></tr></thead><tbody>
   ${(r.items||[]).map(i=>`<tr><td class="nm">${esc(i.item||'—')}</td><td class="r num">${esc(i.qty||'—')}</td><td>${esc(i.unit||'—')}</td><td class="r num">${i.price?peso(offNum(i.price)):'—'}</td><td class="r num">${peso(offNum(i.qty)*offNum(i.price))}</td><td>${esc(i.purpose||'—')}</td></tr>`).join('')}</tbody>
@@ -5898,7 +5940,7 @@ const ACT={
   'apr-decide':(el,id,k)=>decide(id,k),
   'apr-xlsx':()=>aprXlsxForm(),
   'off-decide':(el,id,k)=>decideOffice(id,k),
-  'off-xlsx':(el,id,k)=>offXlsx(k),
+  'off-xlsx':(el,id,k)=>offXlsx(k),'stk-xlsx':()=>stkXlsx(),
   'view-trip':(el,id)=>viewOffice('trips',id),
   'view-purch':(el,id)=>viewOffice('purchases',id),
   'view-wdr':(el,id)=>viewOffice('withdrawals',id),
@@ -6041,7 +6083,7 @@ async function init(){
     DB=db;MODE='db';const got=new Set();
     $('#syncdot').classList.add('live');$('#synctext').textContent='Records are saved and shared with your HR team.';
     db.doc('config/attendance').onSnapshot(s=>{const d=s.exists?s.data():null;ATTSET={...ATT_DEF,...(d||{})};if(MODE==='db')refresh()},()=>{});
-    db.doc('config/stock').onSnapshot(s=>{STOCK=(s.exists&&s.data())||{items:[]};if(MODE==='db'&&route==='withdrawals')refresh()},()=>{});
+    db.doc('config/stock').onSnapshot(s=>{STOCK=(s.exists&&s.data())||{items:[]};if(MODE==='db'&&(route==='withdrawals'||route==='stock'))refresh()},()=>{});
     db.doc('config/employeepage').onSnapshot(s=>{EMPPAGE=(s.exists&&s.data())||null;if(MODE==='db'&&(route==='settings'||route==='employees'))refresh()},()=>{});
     db.doc('config/applabels').onSnapshot(s=>{APPLBL=(s.exists&&s.data())||{options:[]};if(MODE==='db'&&route==='applicants')refresh()},()=>{});
     db.doc('config/app').onSnapshot(s=>{const was=DEMO;DEMO=!!(s.exists&&s.data()&&s.data().demo);const bar=$('#demobar');bar.hidden=!DEMO;
