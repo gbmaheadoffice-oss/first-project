@@ -1206,7 +1206,7 @@ VIEWS.purchases=()=>offView('purchases');
 VIEWS.withdrawals=()=>offView('withdrawals');
 /* ---------- Stock Room (user, 2026-12-19): what is left of every item in the Stock Room Inventory sheet (config/stock, sent
    every 5 minutes by the sheet's script). Releases the sheet has not deducted yet are already taken off. Same access as
-   Withdrawals. The sheet stays the stock's record: stock is added and corrected there. ---------- */
+   Withdrawals. The sheet stays the stock's record: counts are corrected there. ---------- */
 const STK_LOW=2;
 const stkQty=v=>String(Math.round(v*1e4)/1e4);
 const stkWhen=()=>STOCK.changedAt?fmtTs(STOCK.changedAt):'';
@@ -1229,7 +1229,7 @@ VIEWS.stock=function(){
   if(!list.length)return h+emptyBlock('No items here','Try another tab or search.')+'</section>';
   const chip=s=>s==='Out of stock'?'<span class="chip bad">Out of stock</span>':s==='Low'?'<span class="chip warn">Low</span>':'<span class="chip ok">In stock</span>';
   h+=`<div class="tw"><table class="tbl" style="min-width:520px"><thead><tr><th>Item</th><th>Unit</th><th class="r">Left</th><th>Status</th></tr></thead><tbody>${list.map(x=>`<tr><td class="nm" style="overflow-wrap:anywhere">${esc(x.item)}</td><td>${esc(x.unit||'—')}</td><td class="r num"><b>${stkQty(x.now)}</b>${x.now!==x.left?`<div class="sub">${stkQty(x.left)} in the sheet, rest waiting to be deducted</div>`:''}</td><td>${chip(stkState(x.now))}</td></tr>`).join('')}</tbody></table></div>`;
-  return h+`<p class="help" style="margin:10px 0 0">${list.length} of ${all.length} items. To add stock or correct a count, use the Stock Room Inventory sheet.</p></section>`;
+  return h+`<p class="help" style="margin:10px 0 0">${list.length} of ${all.length} items. ${canEdit('withdrawals')?'To add stock received, click <b>Add stock</b> at the top of this page. ':''}To correct a count, use the Stock Room Inventory sheet.</p></section>`;
 };
 /* Add stock (user, 2026-12-19: the custodians add stock received). Saved as a stockins record (status Waiting); the sheet's
    script writes it to Stock In like the inventory app's Add stock (same item codes and lot numbers) within about 5 minutes,
