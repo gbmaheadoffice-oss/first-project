@@ -741,7 +741,7 @@ let ME={role:'',approver:'',access:null}; // the signed-in account's access (Set
 // Admins see and change everything. Other accounts get, per part, View / Edit and the sites they may see
 // (sites: null = all). Accounts made before per-part access (no access saved) keep full access, view-only
 // ones without Edit. The database stops view-only accounts from changing records; the rest is applied here.
-const PARTS={approvals:'Approvals',applicants:'Applicants',employees:'201 Files',leaves:'Leave Management',attendance:'Attendance',evaluations:'Evaluations & Regularization',comms:'Company Communications',da:'DA & Grievances',payroll:'Payroll',trips:'Trip Tickets',purchases:'Purchase Requisitions',withdrawals:'Withdrawals'};
+const PARTS={approvals:'Approvals',applicants:'Applicants',employees:'201 Files',leaves:'Leave Management',attendance:'Attendance',evaluations:'Evaluations & Regularization',comms:'Company Communications',da:'DA & Grievances',payroll:'Payroll',trips:'Trip Tickets',purchases:'Purchasing (Requisitions and Orders)',withdrawals:'Withdrawals'};
 const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',pos:'purchases',withdrawals:'withdrawals',stock:'withdrawals',settings:'admin'};
 const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stockins:'withdrawals',pos:'purchases'};
 const acc=p=>{
@@ -960,15 +960,15 @@ const ROUTES={
   timekeep:{t:'Payroll',nav:'Time Keep',icon:'clock'},
   payrun:{t:'Payroll',nav:'Payroll',icon:'wallet'},
   trips:{t:'Trip Tickets',nav:'Trip Tickets',icon:'truck'},
-  purchases:{t:'Purchase Requisitions',nav:'Purchase Requisitions',icon:'cart'},
-  pos:{t:'Purchase Orders',nav:'Purchase Orders',icon:'clip'},
+  purchases:{t:'Purchasing',nav:'Purchase Requisitions',icon:'cart'},
+  pos:{t:'Purchasing',nav:'Purchase Orders',icon:'clip'},
   withdrawals:{t:'Withdrawals',nav:'Withdrawals',icon:'box'},
   stock:{t:'Stock Room',nav:'Stock Room',icon:'layers'},
   settings:{t:'Settings',nav:'Settings',icon:'gear'}
 };
 let route=(location.hash||'').slice(1);if(!ROUTES[route])route='dashboard';
 let groupOpen=true;
-const NAV_GROUPS={req:{name:'Leave Management',icon:'cal',routes:['leaves','permits','leavereport']},att:{name:'Attendance',icon:'clock',routes:['attendance','overtime','otreport','attpolicy']},comm:{name:'Company Communications',icon:'send',routes:['cmemos']},dag:{name:'DA & Grievances',icon:'memo',routes:['memos','grievances']},pay:{name:'Payroll',icon:'wallet',routes:['timekeep','payrun']}};
+const NAV_GROUPS={req:{name:'Leave Management',icon:'cal',routes:['leaves','permits','leavereport']},att:{name:'Attendance',icon:'clock',routes:['attendance','overtime','otreport','attpolicy']},comm:{name:'Company Communications',icon:'send',routes:['cmemos']},dag:{name:'DA & Grievances',icon:'memo',routes:['memos','grievances']},pay:{name:'Payroll',icon:'wallet',routes:['timekeep','payrun']},pur:{name:'Purchasing',icon:'cart',routes:['purchases','pos']}};
 const lastOf={};for(const g in NAV_GROUPS){const R=NAV_GROUPS[g].routes;lastOf[g]=R.includes(route)?route:R[0]}
 const groupOf=r=>Object.keys(NAV_GROUPS).find(g=>NAV_GROUPS[g].routes.includes(r));
 function go(r){if(!ROUTES[r])return;route=r;try{history.pushState(null,'','#'+r)}catch(e){}closeSide();render(true)}
@@ -1010,7 +1010,7 @@ function renderNav(){
   const glink=(g,n)=>{const G=NAV_GROUPS[g],r=lastOf[g];if(!canView(PART_OF[r]))return'';return`<a href="#${r}" data-act="nav" data-id="${r}" ${groupOf(route)===g?'aria-current="page"':''}>${ic(G.icon)}<span>${G.name}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`};
   $('#nav').innerHTML=(ME.employeeId||ME.role==='self'?link('me'):'')+(ME.role==='self'?'':link('dashboard'))+link('approvals',canView('approvals')?scoped('approvals',()=>approvalItems().filter(x=>!fixedStep()||myTurn(x.r)).length):0)+
    (ME.role==='self'?'':`<button class="grp" data-act="grp" aria-expanded="${groupOpen}" aria-controls="grp1">${ic('clip')}<span>Operations &amp; HR</span><span class="gb num">${tot}</span>${ic('chev','i chev')}</button>
-    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}${link('pos',canView('purchases')?S.pos.filter(p=>p.status==='Draft').length:0)}${link('withdrawals',c.withdrawals)}${link('stock')}</div>${glink('pay')}`);
+    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${glink('pur',c.purchases)}${link('withdrawals',c.withdrawals)}${link('stock')}</div>${glink('pay')}`);
 }
 function render(focus){
   if(ME.role==='self'&&route!=='me')route='me'; // My Page is all this account has
@@ -1045,7 +1045,7 @@ const SUB_PAGES={overtime:[['overtime','Requests','ot'],['otreport','Summary','c
 const PARENT_OF={otreport:'overtime'};
 const subTabs=()=>{const p=PARENT_OF[route]||route;const L=SUB_PAGES[p];if(!L)return'';
   return`<div class="subtabs" role="tablist" aria-label="${ROUTES[p].nav}">${L.map(([r,l,i])=>`<button role="tab" aria-selected="${route===r}" data-act="nav" data-id="${r}">${ic(i)}${l}</button>`).join('')}</div>`};
-const groupTabs=()=>{const g=groupOf(route);if(!g)return'';const c=counts(),n={leaves:c.leaves,permits:c.permits,overtime:c.overtime,memos:c.memos,grievances:c.grievances};
+const groupTabs=()=>{const g=groupOf(route);if(!g)return'';const c=counts(),n={leaves:c.leaves,permits:c.permits,overtime:c.overtime,memos:c.memos,grievances:c.grievances,purchases:c.purchases,pos:S.pos.filter(p=>p.status==='Draft').length};
   return`<div class="tabs" role="tablist" aria-label="${NAV_GROUPS[g].name}" style="margin:-4px 0 18px">${NAV_GROUPS[g].routes.filter(r=>!PARENT_OF[r]).map(r=>`<button role="tab" aria-selected="${route===r||PARENT_OF[route]===r}" data-act="nav" data-id="${r}">${ic(ROUTES[r].icon)}${ROUTES[r].nav}${n[r]!=null?`<span class="n">${n[r]}</span>`:''}</button>`).join('')}</div>`+subTabs()};
 const ph=(title,sub,actions='')=>`<div class="ph"><div><h2>${title}</h2><p>${sub}</p></div>${actions?`<div class="qa">${actions}</div>`:''}</div>`;
 const empOpts=(sel,all)=>{const list=S.employees.filter(e=>all||isActive(e)).sort(sortName);return`<option value="">Select employee</option>`+list.map(e=>`<option value="${e.id}" ${e.id===sel?'selected':''}>${esc(e.lastName)}, ${esc(e.firstName)} · ${esc(e.empNo)}</option>`).join('')};
@@ -1210,7 +1210,7 @@ function offList(col){
 }
 function offView(col){
   const C=OFF[col],f=UI[C.ui],all=offList(col),list=all.filter(r=>f.tab==='All'||r.status===f.tab),trip=col==='trips',wd=col==='withdrawals';
-  let h=ph(C.name+'s',wd?'From the GBMA Withdrawal Form on Jotform (within about 5 minutes) and My Page. The <b>Custodian</b> approves first, then the <b>Owner</b>. After that, the Custodian releases the items.':`From the GBMA ${C.name} form on Jotform. New ones appear here within about 5 minutes. Only the <b>Owner</b> approves or declines. Jotform then emails the ${C.who}.`,
+  let h=(col==='purchases'?groupTabs():'')+ph(C.name+'s',wd?'From the GBMA Withdrawal Form on Jotform (within about 5 minutes) and My Page. The <b>Custodian</b> approves first, then the <b>Owner</b>. After that, the Custodian releases the items.':`From the GBMA ${C.name} form on Jotform. New ones appear here within about 5 minutes. Only the <b>Owner</b> approves or declines. Jotform then emails the ${C.who}.`,
     `<button class="btn ghost" data-act="off-xlsx" data-k="${col}">${ic('download')}Download Excel</button>`+(window.HRIS_SB?`<button class="btn ghost" data-act="app-sync" data-k="requests" data-write>${ic('refresh')}REFRESH</button>`:''));
   h+=fbtnsHtml(C.ui,`Show ${C.what}s`,STATUS_BTNS.map(([v,i,t])=>[v,v==='All'?all.length:all.filter(r=>r.status===v).length,v==='All'?C.icon:i,t]),f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px;flex-wrap:wrap">${searchBox(`f-${C.ui}-q`,C.ui+'.q',f.q,trip?'Search driver, vehicle, passenger, purpose, destination':'Search requestor, item, purpose')}
@@ -1463,7 +1463,7 @@ function poList(){
 }
 VIEWS.pos=function(){
   const f=UI.po,{all,list}=poList(),n=s=>all.filter(p=>p.status===s).length;
-  let h=ph('Purchase Orders','Made automatically when the Owner approves a purchase requisition (here or in Jotform). Fill in the supplier and prices, then email it to the supplier. A change after it was sent makes a <b>revision</b> (for example PO-26-001 rev.1); the old PO is kept.',
+  let h=groupTabs()+ph('Purchase Orders','Made automatically when the Owner approves a purchase requisition (here or in Jotform). Fill in the supplier and prices, then email it to the supplier. A change after it was sent makes a <b>revision</b> (for example PO-26-001 rev.1); the old PO is kept.',
     S.pos.length?`<button class="btn ghost" data-act="po-xlsx-all">${ic('download')}Download Excel</button>`:'');
   h+=fbtnsHtml('po.tab','Show purchase orders',[['All',all.length,'clip',''],['Draft',n('Draft'),'edit','warn','Draft (not sent yet)'],['Sent',n('Sent'),'send','ok'],['Superseded',n('Superseded'),'copy','','Superseded (old copies)']],f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-po-q','po.q',f.q,'Search PO number, supplier, requestor, item')}</div>`;
