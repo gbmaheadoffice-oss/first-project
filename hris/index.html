@@ -393,6 +393,7 @@ svg.i.sm{width:14px;height:14px}
 .po-stamp{margin:16px 0 0;font-size:11px;color:#666;border-top:1px dashed #bbb;padding-top:6px}
 .po-wm{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%) rotate(-25deg);font:700 72px Arial,sans-serif;color:rgba(200,40,40,.15);pointer-events:none;white-space:nowrap}
 .po-edit input{width:100%}
+.po-chipbtn{background:none;border:0;padding:0;margin:4px 0 0;cursor:pointer;font:inherit;color:inherit;display:inline-flex;align-items:center;gap:4px;border-radius:999px}.po-chipbtn:hover .chip{filter:brightness(.95);box-shadow:0 0 0 2px var(--focus)}
 @media (max-width:720px){.po-two,.po-sigs{grid-template-columns:1fr}.po-doc{padding:16px}}
 .scale-key{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:13.5px;color:var(--muted)}
 .scale-key b{color:var(--ink)}
@@ -1219,7 +1220,7 @@ function offView(col){
     (trip?`<td class="num" style="white-space:nowrap"><b>${fmt(r.date)}</b><div class="sub">${esc(r.time||'')}</div></td><td>${esc(tripCar(r)||'—')}</td><td style="max-width:220px;overflow-wrap:anywhere">${esc(r.destination||'—')}</td><td style="max-width:260px;overflow-wrap:anywhere">${esc(r.purpose||'—')}<div class="sub">${r.passengers?'With '+esc(r.passengers):''}</div></td>`
       :wd?`<td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td style="max-width:300px;overflow-wrap:anywhere">${esc(wdItems(r).slice(0,4).join(', ')||'—')}${prItems(r).length>4?` <span class="sub">and ${prItems(r).length-4} more</span>`:''}</td><td class="r num">${(r.items||[]).length}</td>`
       :`<td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td style="max-width:360px;overflow-wrap:anywhere">${esc(prItems(r).slice(0,3).join(', ')||'—')}${prItems(r).length>3?` <span class="sub">and ${prItems(r).length-3} more</span>`:''}</td><td class="r num">${(r.items||[]).length}</td><td class="r num"><b>${peso(r.total)}</b></td>`)+
-    `<td>${statusChip(r.status)}${wd?hrChip(r)+relChip(r):''}${col==='purchases'&&poCur(r.id)?`<div class="sub">${esc(poNo(poCur(r.id)))}</div>`:''}</td><td><div class="acts" data-write>${offActs(col,r)}</div></td></tr>`;
+    `<td>${statusChip(r.status)}${wd?hrChip(r)+relChip(r):''}${col==='purchases'&&poCur(r.id)?`<div><button type="button" class="po-chipbtn" data-act="po-view" data-id="${poCur(r.id).id}" title="Open the purchase order">${poChip(poCur(r.id))} <span class="sub" style="text-decoration:underline">${esc(poNo(poCur(r.id)))}</span></button></div>`:''}</td><td><div class="acts" data-write>${offActs(col,r)}</div></td></tr>`;
   h+=`<div class="tw"><table class="tbl" style="min-width:${wd?820:1050}px"><thead><tr>${trip?'<th>Driver</th><th>Departure</th><th>Vehicle</th><th>Destination</th><th>Purpose</th>':wd?'<th>Requestor</th><th>Date Filed</th><th>Items</th><th class="r">No. of Items</th>':'<th>Requestor</th><th>Date of Request</th><th>Items</th><th class="r">No. of Items</th><th class="r">Total Amount</th>'}<th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody>
     ${trip||wd?'':`<tfoot><tr class="tk-total"><td colspan="3"><b>TOTAL · ${list.length} requisition${list.length===1?'':'s'}</b></td><td></td><td class="r num"><b>${peso(list.reduce((t,r)=>t+(r.total||0),0))}</b></td><td colspan="2"></td></tr></tfoot>`}</table></div>`;
   return h+'</section>';
@@ -1325,7 +1326,7 @@ function offMail(col,r){
 // the purchase order of a requisition, in its window
 function poSect(r){
   const p=poCur(r.id);
-  if(p)return`<section class="sect"><h4>Purchase order</h4><p style="margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="link" data-act="po-view" data-id="${p.id}"><b>${esc(poNo(p))}</b></button>${poChip(p)}<span class="sub">${poSup(p).name?esc(poSup(p).name)+' · ':''}${peso(poTotal(p))}</span></p></section>`;
+  if(p)return`<section class="sect"><h4>Purchase order</h4><p style="margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="link" data-act="po-view" data-id="${p.id}"><b>${esc(poNo(p))}</b></button><button type="button" class="po-chipbtn" data-act="po-view" data-id="${p.id}" title="Open ${esc(poNo(p))}">${poChip(p)}</button><span class="sub">${poSup(p).name?esc(poSup(p).name)+' · ':''}${peso(poTotal(p))}</span><button type="button" class="btn sm" data-act="po-view" data-id="${p.id}" style="margin-left:auto">${ic('clip')}Open purchase order</button></p></section>`;
   if(r.status!=='Approved')return'';
   return`<section class="sect"><h4>Purchase order</h4><p class="help" style="margin:0 0 8px">None yet. This requisition was approved before purchase orders were made automatically.</p>${canPO()&&window.HRIS_SB?`<button type="button" class="btn sm" data-act="po-make" data-id="${r.id}">${ic('plus')}Make purchase order</button>`:''}</section>`;
 }
