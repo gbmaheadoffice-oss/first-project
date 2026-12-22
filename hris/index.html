@@ -746,6 +746,12 @@ const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employee
 const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stockins:'withdrawals',pos:'purchases'};
 const acc=p=>{
   if(ME.role==='admin')return{view:true,edit:true,sites:null};
+  const a=acc0(p);
+  // the accounts chosen to approve (Settings → Approvers) may always open Approvals and their requests' pages and decide there
+  if(p==='approvals'&&apprAny(ME.email)||OFF[p]&&(apprHas(p,'first',ME.email)||apprHas(p,'final',ME.email)))return{view:true,edit:true,sites:a.view?a.sites:null};
+  return a;
+};
+const acc0=p=>{
   if(p==='admin')return{view:false,edit:false,sites:null};
   if(!ME.access)return{view:true,edit:ME.role!=='viewer',sites:null};
   return ME.access[p]||(OFF[p]?offFallback(ME.email,p):p==='approvals'?apprFallback(ME.access,ME.email):p==='da'&&ME.access.comms?ME.access.comms:p==='payroll'&&ME.access.attendance?ME.access.attendance:{view:false,edit:false,sites:null});
@@ -4034,7 +4040,7 @@ VIEWS.settings=function(){
   const list=[...USERS].sort((a,b)=>(b.active-a.active)||(a.name||a.email).localeCompare(b.name||b.email));
   h+=`<section class="card"><div class="tw"><table class="tbl" style="min-width:860px"><thead><tr><th>Name</th><th>Access</th><th>Last sign-in</th><th>Status</th><th class="r">Actions</th></tr></thead><tbody>
     ${list.map(u=>`<tr><td><div class="nm">${esc(u.name||'—')}${u.id===MEID?' <span class="chip">You</span>':''}</div><div class="sub">${esc(u.email)}</div></td>
-      <td style="max-width:420px">${u.role==='self'?`<b>My Page only</b>${u.employeeId?'':'<div class="sub">Not linked to a 201 file yet: sees nothing</div>'}`:accessSummary(u)}${selfSummary(u)}</td>
+      <td style="max-width:420px">${apprRoles(u.email).length?`<div class="sub" style="margin-bottom:4px"><b style="color:var(--ink)">Approves</b>: ${esc(apprRoles(u.email).join(', '))}</div>`:''}${u.role==='self'?`<b>My Page only</b>${u.employeeId?'':'<div class="sub">Not linked to a 201 file yet: sees nothing</div>'}`:accessSummary(u)}${selfSummary(u)}</td>
       <td class="num">${u.lastSignIn?fmtTs(u.lastSignIn):'Never'}</td>
       <td>${u.active?`<span class="chip ok">${ic('check')}Active</span>`:`<span class="chip bad">${ic('x2')}Turned off</span>`}</td>
       <td class="r" style="white-space:nowrap"><button class="btn sm ghost" data-act="user-edit" data-id="${u.id}">${ic('edit')}Edit</button>
@@ -4070,9 +4076,8 @@ function apprForm(col){
       const bad=(n,m)=>{const el=f.querySelector(`[name=${n}]`);if(el)setErr(el,m);else toast(m,{kind:'bad'});return false};
       if(!fin.length)return bad('final','Choose at least one account for the final approval.');
       if(s1&&!first.length)return bad('first',`Choose at least one account for the ${s1} approval.`);
-      const v={...(APPR||{}),[col]:{first,final:fin},updatedAt:new Date().toISOString(),updatedBy:MEID};
-      if(MODE==='db')try{await DB.doc('config/approvers').set(JSON.parse(JSON.stringify(v)))}catch(err){toast('Could not save. Check your connection and try again.',{kind:'bad'});return false}
-      APPR=v;toast(`Approvers for ${n} saved. They apply at once.`);renderView();
+      try{await apprSave({...(APPR||{}),[col]:{first,final:fin}})}catch(err){toast('Could not save. Check your connection and try again.',{kind:'bad'});return false}
+      toast(`Approvers for ${n} saved. They apply at once.`);renderView();
     }});
 }
 /* Employee Page (/employee/): what deployed employees see and may file. The default for everyone is config/employeepage;
@@ -4245,13 +4250,38 @@ async function userCall(body,f){
   try{const r=await USER.admin(body);await loadUsers();return r}
   catch(e){f.querySelector('.mbody').insertAdjacentHTML('afterbegin',`<div class="formerr" role="alert">${esc(e.message)}</div>`);f.querySelector('.formerr').scrollIntoView({block:'nearest'});return false}
 }
+/* What one account approves (user, 2026-12-22: choose in Settings which requests a person approves): the same
+   config/approvers as the Approvers table, seen from one account. Values are "<kind>:first" / "<kind>:final". */
+const APPR_STEPS=()=>APPR_KINDS.flatMap(([c,n,s1])=>[...(s1?[[c+':first',n,s1==='Custodian'?'Custodian (first approval, also releases the items)':'HR (first approval)']]:[]),[c+':final',n,'Owner (final approval)']]);
+const apprPicks=email=>APPR_STEPS().filter(([v])=>{const[c,st]=v.split(':');return apprHas(c,st,email)}).map(x=>x[0]);
+const apprRoles=email=>APPR_STEPS().filter(([v])=>apprPicks(email).includes(v)).map(([,n,l])=>`${n} (${l.split(' (')[0]})`);
+function apprGrid(email){
+  const on=apprPicks(email);
+  return`<fieldset class="field full" id="us-appr"><legend>What they approve</legend>
+    <p class="help" style="margin:0 0 8px">Tick the requests this person approves, and at which step. They see these in Approvals and can approve or decline them. The same list is in Settings → Approvers.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px">${APPR_STEPS().map(([v,n,l])=>`<label class="ck"><input type="checkbox" name="appr" value="${v}" ${on.includes(v)?'checked':''}> <span><b>${n}</b> <span class="sub" style="display:inline">· ${l}</span></span></label>`).join('')}</div></fieldset>`;
+}
+// the approvers after giving <email> exactly the steps picked; a string when a step would be left with nobody
+function apprWith(email,picks){
+  const e=lc(email),v={...(APPR||{})};
+  for(const[c,,s1]of APPR_KINDS){const cur=apprOf(c),x={first:cur.first.slice(),final:cur.final.slice()};
+    for(const st of s1?['first','final']:['final']){const want=picks.includes(c+':'+st);x[st]=x[st].filter(y=>y!==e);if(want)x[st].push(e);
+      if(!x[st].length)return`${(APPR_KINDS.find(k=>k[0]===c)||[])[1]}: nobody would be left for the ${st==='final'?'Owner (final)':s1} approval. Choose someone else for it first in Settings → Approvers.`}
+    v[c]=x}
+  return v;
+}
+async function apprSave(v){
+  v={...v,updatedAt:new Date().toISOString(),updatedBy:MEID};
+  if(MODE==='db')await DB.doc('config/approvers').set(JSON.parse(JSON.stringify(v)));
+  APPR=v;
+}
 function userForm(id){
   const u=id&&USERS.find(x=>x.id===id);
   openModal({title:u?'Edit user':'Add user',submitLabel:u?'Save':'Create account',
     body:field({id:'us-name',name:'name',label:'Full name',req:1,value:u?u.name:''})+
       (u?`<div class="field"><label>Email</label><div class="ro-val">${esc(u.email)}</div></div>`:field({id:'us-email',name:'email',label:'Email',type:'email',req:1,attrs:'autocomplete="off"',help:'They sign in with this email.'}))+
       field({id:'us-role',name:'role',label:'Access',type:'select',blank:false,value:u&&u.role==='admin'?'admin':'custom',opts:accessOpts})+
-      accessGrid(u?u.access:{},u&&u.email)+selfGrid(u)+
+      accessGrid(u?u.access:{},u&&u.email)+apprGrid(u&&u.email)+selfGrid(u)+
       (u?'':passField(tempPass())),
     wide:true,onOpen:f=>{wireAccessGrid(f);wireSelf(f,u)},
     onSubmit:async(fd,f)=>{
@@ -4259,8 +4289,16 @@ function userForm(id){
       const b={name:fd.get('name'),role:fd.get('role'),access:accessFrom(fd),employeeId:String(fd.get('employeeId')||''),selfFile:fd.getAll('selfFile')};
       if(b.role!=='admin'&&!b.employeeId&&!Object.values(b.access).some(a=>a.view)){setErr(f.querySelector('#us-emp'),'Tick at least one part above, or choose their 201 file.');return false}
       if(b.role!=='admin'&&Object.values(b.access).some(a=>a.sites&&!a.sites.length&&a.view)){f.querySelector('.mbody').insertAdjacentHTML('afterbegin','<div class="formerr" role="alert">A part with “All sites” unticked needs at least one site ticked.</div>');f.querySelector('.formerr').scrollIntoView({block:'nearest'});return false}
+      const mail=u?u.email:String(fd.get('email')||'').trim(),picks=fd.getAll('appr');
+      // an approver needs Edit on Approvals, or the database would treat them as view-only
+      if(picks.length&&b.role!=='admin'){const x=b.access.approvals||{};b.access.approvals={view:true,edit:true,sites:x.view?x.sites:null}}
+      const same=JSON.stringify(picks.slice().sort())===JSON.stringify(apprPicks(mail).sort());
+      const nv=same?null:apprWith(mail,picks);
+      if(typeof nv==='string'){f.querySelectorAll('.formerr').forEach(e=>e.remove());f.querySelector('#us-appr').insertAdjacentHTML('afterbegin',`<div class="formerr" role="alert">${esc(nv)}</div>`);f.querySelector('#us-appr').scrollIntoView({block:'nearest'});return false}
       const r=await userCall(u?{action:'update',id,...b}:{action:'create',email:fd.get('email'),password:fd.get('password'),...b},f);
-      if(r!==false)toast(u?'Account updated.':`Account created for ${fd.get('email')}. Give them their temporary password.`);
+      if(r===false)return r;
+      if(nv){try{await apprSave(nv)}catch(e){toast('The account was saved, but what they approve could not be saved. Try again.',{kind:'bad'});return}renderView()}
+      toast(u?'Account updated.':`Account created for ${fd.get('email')}. Give them their temporary password.`);
       return r;
     }});
 }
