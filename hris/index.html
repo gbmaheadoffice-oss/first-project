@@ -752,11 +752,11 @@ const acc=p=>{
 };
 // Trip Tickets and Purchase Requisitions: hidden until ticked in Settings, except for the Owner, who approves them
 // (withdrawals: also the custodian, who takes the first step)
-const offFallback=(email,p)=>{const o=STEP_OF[String(email||'').toLowerCase()]==='Owner'||p==='withdrawals'&&isCustodian(email);return{view:o,edit:o,sites:null}};
+const offFallback=(email,p)=>{const o=apprHas(p,'first',email)||apprHas(p,'final',email);return{view:o,edit:o,sites:null}};
 // accounts saved before "Payroll" was a part: Payroll (Time Keep) follows their Attendance access until it is set in Settings
 // accounts saved before "Approvals" was a part: it follows their Leave Management / Attendance access
-// (the HR and Owner approver accounts, STEP_OF, can always approve until Approvals is set for them in Settings)
-const apprFallback=(a,email)=>{const l=a.leaves||{},t=a.attendance||{},ap=!!STEP_OF[String(email||'').toLowerCase()];return{view:ap||!!(l.view||t.view),edit:ap||!!(l.edit||t.edit),sites:l.view&&t.view&&l.sites&&t.sites?[...new Set([...l.sites,...t.sites])]:l.view&&!t.view?l.sites||null:t.view&&!l.view?t.sites||null:null}};
+// (the accounts chosen in Settings → Approvers can always approve until Approvals is set for them in Settings)
+const apprFallback=(a,email)=>{const l=a.leaves||{},t=a.attendance||{},ap=apprAny(email);return{view:ap||!!(l.view||t.view),edit:ap||!!(l.edit||t.edit),sites:l.view&&t.view&&l.sites&&t.sites?[...new Set([...l.sites,...t.sites])]:l.view&&!t.view?l.sites||null:t.view&&!l.view?t.sites||null:null}};
 const canView=p=>!p||acc(p).view;
 const canEdit=p=>!p||(acc(p).view&&acc(p).edit);
 // the site of a record: the employee's site, the memo's addressee, or none (company-wide, always shown)
@@ -788,7 +788,8 @@ const pageEdit=()=>!!PART_OF[route]&&PART_OF[route]!=='admin'&&canEdit(PART_OF[r
 // Approvals' Edit is enough to approve or decline a request, from any page (also the Dashboard)
 // trip tickets and purchase requisitions: the Owner's account only
 // withdrawals: the first step is for accounts with Withdrawals → Edit (the custodian), the final one is the Owner's
-const canDecide=col=>col==='withdrawals'&&myStep()!=='Owner'?canEdit(col):OFF[col]?myStep()==='Owner'&&(canEdit(col)||canEdit('approvals')):['leaves','permits','overtime'].includes(col)&&(canEdit(COL_PART[col])||canEdit('approvals'));
+// only the accounts chosen for a step in Settings → Approvers decide (and they still need Edit for the part or for Approvals)
+const canDecide=col=>!!APPR_DEF[col]&&(isFirst(col)||isFinal(col))&&(canEdit(COL_PART[col])||canEdit('approvals'));
 const mayWrite=col=>canEdit(COL_PART[col]||'')||canDecide(col)||(col==='memos'&&canEdit('da'))||pageEdit();
 // buttons that change records, by part; hidden when the account cannot edit that part
 const ACT_PART={'po-edit':'purchases','po-revise':'purchases','po-mail':'purchases','po-make':'purchases','add-emp':'employees','edit-emp':'employees',upload:'employees','del-file':'employees','import-201':'employees','change-status':'employees','cross-check':'employees',
@@ -797,7 +798,7 @@ const ACT_PART={'po-edit':'purchases','po-revise':'purchases','po-mail':'purchas
   'att-edit':'attendance','att-import':'attendance','decide-ot':'attendance','link-ot':'attendance','pol-save':'attendance','pol-discard':'attendance',
   eval:'evaluations','client-eval':'evaluations','link-ceval':'evaluations',regularize:'evaluations',
   'issue-memo':'da','grv-new':'da','issue-cmemo':'comms','issue-hol':'comms','app-sync':'applicants','tk-upload':'payroll','tk-upload-ho':'payroll','tk-del':'payroll','tk-fix':'payroll','tk-hrs':'payroll','tk-tot':'payroll','tk-sched':'payroll','pr-ded':'payroll',
-  'clear-sample':'admin','user-add':'admin','user-edit':'admin','user-pass':'admin','user-onoff':'admin','user-reload':'admin'};
+  'clear-sample':'admin','appr-edit':'admin','user-add':'admin','user-edit':'admin','user-pass':'admin','user-onoff':'admin','user-reload':'admin'};
 const actOK=a=>!ACT_PART[a]||canEdit(ACT_PART[a]);
 function applyAccessCss(){
   let st=document.getElementById('access-css');if(!st){st=document.createElement('style');st.id='access-css';document.head.appendChild(st)}
@@ -871,18 +872,32 @@ const uname=id=>id?`<span data-uid="${esc(id)}">HR</span>`:'HR';
 // Leaves, permits and overtime are approved in two steps: HR first (hrd02), then the Owner, whose HRIS account is
 // gladness311 (in the HRIS and in Jotform). Only the Owner's approval makes a request Approved.
 // The HRIS account decides which step someone takes; other accounts that may edit take the HR step.
-const APPROVERS={HR:'hrd02.goldenbear@gmail.com',Owner:'gladness311@gmail.com'};
-const STEP_OF={'hrd02.goldenbear@gmail.com':'HR','gladness311@gmail.com':'Owner'};
-const myStep=()=>STEP_OF[(ME.email||'').toLowerCase()]||'HR';
-// the HR and Owner accounts see only the requests waiting for their own step (no "All waiting" list)
-const fixedStep=()=>!!STEP_OF[(ME.email||'').toLowerCase()];
+/* Who approves (user, 2026-12-22: "set approvers in Settings"): Settings → Approvers, saved in config/approvers as
+   {leaves:{first:[emails],final:[emails]}, ...}. Each kind keeps its steps: Leave, Permit to Work and Overtime: HR, then
+   the Owner; Trip Tickets and Purchase Requisitions: the Owner only; Withdrawals: the Custodian, then the Owner (the
+   Custodian also releases the items). Only the accounts chosen for a step can take it. Until it is saved, the people below. */
+const APPR_KINDS=[['leaves','Leave','HR'],['permits','Permit to Work','HR'],['overtime','Overtime','HR'],['trips','Trip Ticket',''],['purchases','Purchase Requisition',''],['withdrawals','Withdrawal','Custodian']];
+const APPR_CUST=['recruitment06.goldebear@gmail.com','recruitment06.goldenbear@gmail.com','recruitment07.goldenbear@gmail.com'];
+const APPR_DEF={leaves:{first:['hrd02.goldenbear@gmail.com'],final:['gladness311@gmail.com']},permits:{first:['hrd02.goldenbear@gmail.com'],final:['gladness311@gmail.com']},
+  overtime:{first:['hrd02.goldenbear@gmail.com'],final:['gladness311@gmail.com']},trips:{first:[],final:['gladness311@gmail.com']},purchases:{first:[],final:['gladness311@gmail.com']},
+  withdrawals:{first:APPR_CUST,final:['gladness311@gmail.com']}};
+let APPR=null;
+const lc=e=>String(e||'').trim().toLowerCase();
+const apprOf=col=>{const d=APPR_DEF[col]||{first:[],final:[]},x=APPR&&APPR[col]||{};return{first:(Array.isArray(x.first)?x.first:d.first).map(lc),final:(Array.isArray(x.final)?x.final:d.final).map(lc)}};
+const apprHas=(col,step,email)=>!!email&&apprOf(col)[step].includes(lc(email));
+const isFirst=col=>apprHas(col,'first',ME.email),isFinal=col=>apprHas(col,'final',ME.email);
+const apprAny=email=>APPR_KINDS.some(([c])=>apprHas(c,'first',email)||apprHas(c,'final',email));
+const step1Of=col=>(APPR_KINDS.find(k=>k[0]===col)||[])[2]||'HR';
+// the names of a step's approvers, e.g. "hrd02.goldenbear@gmail.com" → the account's name when Settings has loaded it
+const apprWho=(col,step)=>apprOf(col)[step].map(e=>{const u=(USERS||[]).find(x=>lc(x.email)===e);return u&&u.name?u.name:e}).join(', ')||'nobody yet';
+// the approvers see only the requests waiting for their own step (no "All waiting" list)
+const fixedStep=()=>apprAny(ME.email);
 // trip tickets and purchase requisitions have one step, the Owner's
 const ownerOnly=r=>!!r&&(r.kind==='trip'||r.kind==='purchase');
 // withdrawals: the custodian, then the Owner, then the custodian releases the items. Either recruitment06 or recruitment07
-// may act as custodian (user, 2026-12-19); "goldebear" is how the recruitment06 HRIS account is spelled
-const isCustodian=email=>/^recruitment0[67]\.golden?bear@gmail\.com$/i.test(String(email||'').trim());
+// may act as custodian (user, 2026-12-19; now chosen in Settings → Approvers)
 const step1=r=>r&&r.kind==='withdrawal'?'Custodian':'HR';
-const myTurn=r=>r&&r.kind==='withdrawal'&&!canDecide('withdrawals')?false:ownerOnly(r)?myStep()==='Owner':myStep()==='Owner'?!!hrStep(r):!hrStep(r);
+const myTurn=(r,col)=>!!r&&canDecide(col)&&(ownerOnly(r)?isFinal(col):hrStep(r)?isFinal(col):isFirst(col));
 // the HR approval of a request still waiting for the Owner: given in the HRIS (r.hrApproval) or in Jotform
 function hrStep(r){
   if(!r||ownerOnly(r)||r.status!=='Pending')return null;
@@ -1009,7 +1024,7 @@ function renderNav(){
   const tot=c.leaves+c.permits+c.overtime+c.evals+c.memos+c.grievances+c.trips+c.purchases+c.withdrawals;
   const link=(r,n)=>!canView(PART_OF[r])?'':`<a href="#${r}" data-act="nav" data-id="${r}" ${route===r?'aria-current="page"':''}>${ic(ROUTES[r].icon)}<span>${ROUTES[r].nav}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`;
   const glink=(g,n)=>{const G=NAV_GROUPS[g],r=lastOf[g];if(!canView(PART_OF[r]))return'';return`<a href="#${r}" data-act="nav" data-id="${r}" ${groupOf(route)===g?'aria-current="page"':''}>${ic(G.icon)}<span>${G.name}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`};
-  $('#nav').innerHTML=(ME.employeeId||ME.role==='self'?link('me'):'')+(ME.role==='self'?'':link('dashboard'))+link('approvals',canView('approvals')?scoped('approvals',()=>approvalItems().filter(x=>!fixedStep()||myTurn(x.r)).length):0)+
+  $('#nav').innerHTML=(ME.employeeId||ME.role==='self'?link('me'):'')+(ME.role==='self'?'':link('dashboard'))+link('approvals',canView('approvals')?scoped('approvals',()=>approvalItems().filter(x=>!fixedStep()||myTurn(x.r,x.col)).length):0)+
    (ME.role==='self'?'':`<button class="grp" data-act="grp" aria-expanded="${groupOpen}" aria-controls="grp1">${ic('clip')}<span>Operations &amp; HR</span><span class="gb num">${tot}</span>${ic('chev','i chev')}</button>
     <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${glink('pur',c.purchases)}${glink('inv',c.withdrawals)}</div>${glink('pay')}`);
 }
@@ -1083,25 +1098,26 @@ function approvalItems(){
 const APR_KINDS=[['All','check'],['Leave','cal'],['Permit to Work','hat'],['Overtime','ot'],['Trip Ticket','truck'],['Purchase Requisition','cart'],['Withdrawal','box']];
 const aprKinds=()=>APR_KINDS.filter(([k])=>k==='Trip Ticket'?canView('trips'):k==='Purchase Requisition'?canView('purchases'):k==='Withdrawal'?canView('withdrawals'):true);
 VIEWS.approvals=function(){
-  const f=UI.apr,q=f.q.trim().toLowerCase(),step=myStep();
+  const f=UI.apr,q=f.q.trim().toLowerCase();
+  const myRoles=APPR_KINDS.flatMap(([c,n,s1])=>[...(isFirst(c)?[`${n} (${s1})`]:[]),...(isFinal(c)?[`${n} (Owner, final)`]:[])]);
   const all=approvalItems();
   // whose turn: no HR approval yet = HR's step; HR approved = waiting for the Owner
-  const mine=x=>myTurn(x.r),onlyMine=fixedStep()||f.step==='mine';
+  const mine=x=>myTurn(x.r,x.col),onlyMine=fixedStep()||f.step==='mine';
   const byStep=all.filter(x=>!onlyMine||mine(x));
   let list=byStep.filter(x=>f.tab==='All'||x.kind===f.tab);
   if(q)list=list.filter(x=>[reqName(x.r),x.kind,x.txt,siteClient(x.r),siteLoc(x.r)].join(' ').toLowerCase().includes(q));
   list.sort((a,b)=>(a.r.filedAt||'')<(b.r.filedAt||'')?-1:1);
-  let h=ph('Approvals',fixedStep()?`The ${step==='Owner'?'leave, Permit to Work, overtime, trip ticket, purchase and withdrawal':'leave, Permit to Work and overtime'} requests waiting for your approval as ${step==='Owner'?'the <b>Owner</b> (leave, permit and overtime come here after HR)':'<b>HR</b> (first approval, before the Owner)'}.`:'Every leave, Permit to Work and overtime request still waiting for a decision, in one place. HR approves first, then the Owner. Open a request to see its details, or approve or decline it here.',`<button class="btn ghost" data-act="apr-xlsx">${ic('download')}Download Excel</button>`+(window.HRIS_SB?`<button class="btn ghost" data-act="app-sync" data-k="requests" data-write>${ic('refresh')}REFRESH</button>`:''));
+  let h=ph('Approvals',fixedStep()?`The requests waiting for your approval. You approve: <b>${esc(myRoles.join(', '))}</b> (set in Settings → Approvers).`:'Every leave, Permit to Work and overtime request still waiting for a decision, in one place. HR approves first, then the Owner. Open a request to see its details, or approve or decline it here.',`<button class="btn ghost" data-act="apr-xlsx">${ic('download')}Download Excel</button>`+(window.HRIS_SB?`<button class="btn ghost" data-act="app-sync" data-k="requests" data-write>${ic('refresh')}REFRESH</button>`:''));
   h+=fbtnsHtml('apr','Show requests',aprKinds().map(([k,i])=>[k,k==='All'?byStep.length:byStep.filter(x=>x.kind===k).length,i,'',k==='All'?'All requests':k]),f.tab);
   const nMine=all.filter(mine).length;
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-apr-q','apr.q',f.q,'Search employee, request, site, reason')}
     ${fixedStep()?'':`<div class="fbtns" role="group" aria-label="Whose step" style="margin:0 0 0 auto">
       <button class="fbtn" data-act="fset" data-id="apr.step" data-k="all" aria-pressed="${f.step!=='mine'}">${ic('users')}<span>All waiting</span><b class="num">${all.length}</b></button>
-      <button class="fbtn warn" data-act="fset" data-id="apr.step" data-k="mine" aria-pressed="${f.step==='mine'}">${ic('clock')}<span>${step==='Owner'?'For Final Approval (me)':'For HR Approval (me)'}</span><b class="num">${nMine}</b></button></div>`}</div>`;
+      <button class="fbtn warn" data-act="fset" data-id="apr.step" data-k="mine" aria-pressed="${f.step==='mine'}">${ic('clock')}<span>Waiting for me</span><b class="num">${nMine}</b></button></div>`}</div>`;
   if(!list.length)h+=emptyBlock(fixedStep()?'Nothing waiting for your approval':'Nothing waiting for approval',byStep.length||!fixedStep()&&all.length?'Try another filter or search.':'New leave, Permit to Work and overtime requests appear here as soon as they are filed.');
   else h+=`<div class="tw"><table class="tbl" style="min-width:1050px"><thead><tr><th>Request</th><th>Employee</th><th>Site Location</th><th>Details</th><th>Filed</th><th>Stage</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
     ${list.map(x=>{const r=x.r,i=APR_KINDS.find(k=>k[0]===x.kind)[1];return`<tr class="click" data-act="${x.open}" data-id="${r.id}" tabindex="0"><td style="white-space:nowrap"><span class="chip">${ic(i)}${esc(x.kind)}</span></td><td><div class="nm">${esc(reqName(r))}</div>${sampleChip(r)}${r.source==='jotform'?` <span class="chip info" title="Filed on Jotform">Jotform</span>`:''}${!OFF[x.col]&&!EMP[r.employeeId]?` <span class="chip warn" title="Link this request to the employee's 201 file">${ic('alert')}No 201 match</span>`:''}</td><td>${OFF[x.col]&&!EMP[r.employeeId]?'—':siteCell(r)}</td><td style="max-width:280px;overflow-wrap:anywhere">${x.what}</td><td class="num" style="white-space:nowrap">${fmtDT(r.filedAt)}</td><td>${ownerOnly(r)?`<span class="chip info">${ic('clock')}For Final Approval</span>`:hrStep(r)?`<span class="chip info">${ic('check')}${step1(r)} Approved · For Final Approval</span>`:`<span class="chip warn">${ic('clock')}For ${step1(r)} Approval</span>`}</td>
-      <td><div class="acts" data-write ${OFF[x.col]&&!canDecide(x.col)?'hidden style="display:none"':''}><button class="btn sm ok" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Approved">${x.ok}</button><button class="btn sm bad-ghost" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Declined">Decline</button></div></td></tr>`}).join('')}
+      <td><div class="acts" data-write ${!canDecide(x.col)?'hidden style="display:none"':''}><button class="btn sm ok" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Approved">${x.ok}</button><button class="btn sm bad-ghost" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Declined">Decline</button></div></td></tr>`}).join('')}
   </tbody></table></div>`;
   return h+'</section>';
 };
@@ -1135,7 +1151,7 @@ function aprXlsxForm(){
   openModal({title:'Download requests to Excel',submitLabel:'Download Excel',
     body:`<p class="help" style="margin:0 0 12px">Choose which requests go in the file.</p><div class="fg">
       ${field({id:'ax-kind',name:'kind',label:'Request',type:'select',blank:false,opts:aprKinds().map(([k])=>[k,k==='All'?'All requests':k]),value:f.tab})}
-      ${field({id:'ax-stage',name:'stage',label:'Status',type:'select',blank:false,opts:APR_STAGES,value:fixedStep()||f.step==='mine'?myStep():'wait'})}
+      ${field({id:'ax-stage',name:'stage',label:'Status',type:'select',blank:false,opts:APR_STAGES,value:fixedStep()||f.step==='mine'?(APPR_KINDS.some(([c])=>isFinal(c))?APPR_KINDS.some(([c])=>isFirst(c))?'wait':'Owner':'HR'):'wait'})}
       ${field({id:'ax-site',name:'site',label:'Client company',type:'select',blank:'All client companies',opts:sites})}
       ${field({id:'ax-q',name:'q',label:'Employee or reason (optional)',value:f.q,attrs:'placeholder="Search"'})}
       ${field({id:'ax-by',name:'by',label:'Dates are for',type:'select',blank:false,opts:[['req','Leave / overtime / return date'],['filed','Date filed']]})}
@@ -1199,11 +1215,11 @@ const stockSay=r=>{const k=stockState(r);if(!k)return'';if(k==='none')return'Not
   if(k==='wait')return Date.now()-new Date(r.released.at)>18e5?'Not deducted yet after 30 minutes. Please check the script of the Stock Room Inventory sheet.':'Will be deducted in the Stock Room Inventory sheet within about 5 minutes.';
   return r.released.stock.lines.map(l=>{const w=(r.released.lines.find(y=>y.key===l.key)||{});return`${w.item||l.key}: ${l.status==='ok'?`${l.qty} ${w.unit||''} deducted, ${l.left} left`:l.status==='already'?`already deducted in the sheet (${l.qty} ${w.unit||''})`:l.status==='short'?`NOT deducted, only ${l.left} ${w.unit||''} left`:'NOT deducted, the item is no longer in the sheet'}`}).join('\n')};
 const relChip=r=>r.kind!=='withdrawal'||r.status!=='Approved'?'':r.released?` <span class="chip ok">${ic('check')}Released</span>${stockState(r)==='bad'?` <span class="chip bad">Stock not deducted</span>`:''}`:` <span class="chip warn">${ic('clock')}To release</span>`;
-const canRelease=r=>r.kind==='withdrawal'&&r.status==='Approved'&&!r.released&&canEdit('withdrawals')&&myStep()!=='Owner';
+const canRelease=r=>r.kind==='withdrawal'&&r.status==='Approved'&&!r.released&&canEdit('withdrawals')&&isFirst('withdrawals');
 const tripCar=r=>[r.vehicle,r.plate].filter(Boolean).join(' · ');
 // a release whose items were not (all) deducted can be corrected
-const canFixStock=r=>r.kind==='withdrawal'&&r.status==='Approved'&&!!r.released&&stockOn()&&['open','bad'].includes(stockState(r))&&canEdit('withdrawals')&&myStep()!=='Owner';
-const offActs=(col,r)=>canFixStock(r)?`<button class="btn sm ghost" data-act="wd-release" data-id="${r.id}">Deduct from stock</button>`:canRelease(r)?`<button class="btn sm" data-act="wd-release" data-id="${r.id}">Mark as released</button>`:r.status==='Pending'&&canDecide(col)&&(col!=='withdrawals'||myTurn(r))?`<button class="btn sm ok" data-act="off-decide" data-id="${r.id}" data-k="${col}:Approved">Approve</button><button class="btn sm bad-ghost" data-act="off-decide" data-id="${r.id}" data-k="${col}:Declined">Decline</button>`:'';
+const canFixStock=r=>r.kind==='withdrawal'&&r.status==='Approved'&&!!r.released&&stockOn()&&['open','bad'].includes(stockState(r))&&canEdit('withdrawals')&&isFirst('withdrawals');
+const offActs=(col,r)=>canFixStock(r)?`<button class="btn sm ghost" data-act="wd-release" data-id="${r.id}">Deduct from stock</button>`:canRelease(r)?`<button class="btn sm" data-act="wd-release" data-id="${r.id}">Mark as released</button>`:r.status==='Pending'&&canDecide(col)&&(col!=='withdrawals'||myTurn(r,col))?`<button class="btn sm ok" data-act="off-decide" data-id="${r.id}" data-k="${col}:Approved">Approve</button><button class="btn sm bad-ghost" data-act="off-decide" data-id="${r.id}" data-k="${col}:Declined">Decline</button>`:'';
 function offList(col){
   const f=UI[OFF[col].ui],q=f.q.trim().toLowerCase();
   return S[col].filter(r=>(!f.from||(r.date||'')>=f.from)&&(!f.to||(r.date||'')<=f.to)&&(!q||[offName(r),r.vehicle,r.plate,r.passengers,r.purpose,r.destination,...(r.items||[]).flatMap(i=>[i.item,i.purpose])].join(' ').toLowerCase().includes(q)))
@@ -1391,10 +1407,10 @@ function releaseStock(r){
 }
 function decideOffice(id,k){
   const[col,status]=k.split(':'),C=OFF[col],rec=S[col].find(x=>x.id===id),dec=status==='Declined';if(!rec)return;
-  const wd=col==='withdrawals',first=wd&&myStep()!=='Owner',by=first?'Custodian':'Owner';
-  if(!canDecide(col))return toast(wd?'Only the Custodian and the Owner can approve or decline a withdrawal.':`Only the Owner (${APPROVERS.Owner}) can approve or decline a ${C.what}.`,{kind:'bad'});
+  const wd=col==='withdrawals',hr0=hrStep(rec),first=wd&&!hr0&&isFirst(col),by=first?'Custodian':'Owner';
+  if(!canDecide(col))return toast(wd?`Only the Custodian (${apprWho(col,'first')}) and the Owner (${apprWho(col,'final')}) can approve or decline a withdrawal. Change them in Settings → Approvers.`:`Only ${apprWho(col,'final')} can approve or decline a ${C.what}. Change it in Settings → Approvers.`,{kind:'bad'});
   if(rec.status!=='Pending')return toast(`This ${C.what} is already ${rec.status.toLowerCase()}.`);
-  if(first&&hrStep(rec))return toast('The Custodian already approved this withdrawal. It now needs the Owner’s approval.');
+  if(wd&&hr0&&!isFinal(col))return toast(`The Custodian already approved this withdrawal. It now needs the Owner’s approval (${apprWho(col,'final')}).`);
   if(wd&&!first&&!dec&&!hrStep(rec))return toast('The Custodian has to approve this withdrawal first. You can approve it after that.',{kind:'bad'});
   openModal({title:`${dec?'Decline':'Approve'} ${C.what}`,wide:col==='purchases'?1:0,
     body:(col==='trips'?`<dl class="summary">${tripKv(rec).filter(x=>x[1]).map(([l,v])=>`<dt>${l}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`:`<dl class="summary"><dt>Requestor</dt><dd>${esc(offName(rec))}</dd><dt>Date of request</dt><dd>${fmt(rec.date)}</dd></dl>${wd?wdTable(rec):prTable(rec)}`)+
@@ -4026,9 +4042,39 @@ VIEWS.settings=function(){
         ${u.id===MEID?'':`<button class="btn sm ${u.active?'ghost':''}" data-act="user-onoff" data-id="${u.id}">${u.active?'Turn off':'Turn on'}</button>`}</td></tr>`).join('')}
     </tbody></table></div></section>
     <p class="help">Give each person their email and temporary password yourself. After signing in they can change it themselves under their profile picture (top right) → My account. Turned-off accounts cannot sign in, and their past work keeps their name.</p>`;
+  h+=apprCard();
   h+=`<section class="card" style="margin-top:16px"><div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h3 style="margin:0 0 4px;font-size:16px">Employee Page</h3><p class="help" style="margin:0">What deployed employees see at ${esc(EMP_PAGE)}, for everyone: <b>${esc(epNames(epDefault()))}</b>. To change it for one employee, open their 201 file → Employee page account.</p></div><button class="btn sm ghost" data-act="ep-default">${ic('edit')}Change</button></div></section>`;
   return h;
 };
+/* Settings → Approvers: who takes each approval step of each kind of request (config/approvers) */
+const apprNames=(col,step)=>apprOf(col)[step].map(e=>{const u=(USERS||[]).find(x=>lc(x.email)===e);return u?`${esc(u.name||u.email)}${u.active?'':' <span class="chip bad">Turned off</span>'}`:`${esc(e)} <span class="chip warn">No HRIS account</span>`}).join('<br>')||'<span class="chip bad">Nobody chosen</span>';
+function apprCard(){
+  return`<section class="card" style="margin-top:16px"><h3 style="margin:0 0 4px;font-size:16px">Approvers</h3>
+    <p class="help" style="margin:0 0 10px">Who approves each kind of request. Only the accounts chosen for a step can approve or decline at that step, and each one sees in Approvals only the requests waiting for them. More than one account can share a step: any one of them can take it.</p>
+    <div class="tw" style="margin:0"><table class="tbl" style="min-width:720px"><thead><tr><th>Request</th><th>First approval</th><th>Final approval (Owner)</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
+    ${APPR_KINDS.map(([c,n,s1])=>`<tr><td class="nm">${n}</td><td>${s1?`<div class="sub" style="margin-bottom:2px"><b>${s1}</b></div>${apprNames(c,'first')}`:'<span class="sub">None: the Owner only</span>'}</td><td>${apprNames(c,'final')}</td>
+      <td class="r"><button class="btn sm ghost" data-act="appr-edit" data-id="${c}">${ic('edit')}Change</button></td></tr>`).join('')}</tbody></table></div>
+    <p class="help" style="margin:8px 0 0">Requests filed on Jotform still follow the approvers set in the Jotform form's own workflow; a decision made here is sent to Jotform as before.${APPR&&APPR.updatedAt?` Last changed ${fmtTs(APPR.updatedAt)}.`:' These are the approvers used so far; nothing was changed here yet.'}</p></section>`;
+}
+function apprForm(col){
+  const k=APPR_KINDS.find(x=>x[0]===col);if(!k)return;const[,n,s1]=k,cur=apprOf(col);
+  const accts=(USERS||[]).filter(u=>u.role!=='self'||cur.first.includes(lc(u.email))||cur.final.includes(lc(u.email))).sort((a,b)=>(b.active-a.active)||(a.name||a.email).localeCompare(b.name||b.email));
+  const extra=list=>list.filter(e=>!accts.some(u=>lc(u.email)===e));
+  const box=(step,label)=>`<fieldset class="field full"><legend>${label}</legend><div style="display:grid;gap:6px;max-height:260px;overflow:auto">
+    ${accts.map(u=>`<label class="ck"><input type="checkbox" name="${step}" value="${esc(lc(u.email))}" ${cur[step].includes(lc(u.email))?'checked':''}> <span><b>${esc(u.name||u.email)}</b> <span class="sub" style="display:inline">· ${esc(u.email)}${u.active?'':' · turned off'}</span></span></label>`).join('')}
+    ${extra(cur[step]).map(e=>`<label class="ck"><input type="checkbox" name="${step}" value="${esc(e)}" checked> <span>${esc(e)} <span class="sub" style="display:inline">· no HRIS account</span></span></label>`).join('')}</div></fieldset>`;
+  openModal({title:`Approvers: ${n}`,submitLabel:'Save',
+    body:(USERS?'':'<p class="help">Loading the accounts… close and open this again in a moment.</p>')+(s1?box('first',`First approval (${s1})${col==='withdrawals'?': also releases the items':''}`):'<p class="help" style="margin:0 0 10px">This request has one approval only, the Owner’s.</p>')+box('final','Final approval (Owner)'),
+    onSubmit:async(fd,f)=>{
+      const first=s1?fd.getAll('first'):[],fin=fd.getAll('final');
+      const bad=(n,m)=>{const el=f.querySelector(`[name=${n}]`);if(el)setErr(el,m);else toast(m,{kind:'bad'});return false};
+      if(!fin.length)return bad('final','Choose at least one account for the final approval.');
+      if(s1&&!first.length)return bad('first',`Choose at least one account for the ${s1} approval.`);
+      const v={...(APPR||{}),[col]:{first,final:fin},updatedAt:new Date().toISOString(),updatedBy:MEID};
+      if(MODE==='db')try{await DB.doc('config/approvers').set(JSON.parse(JSON.stringify(v)))}catch(err){toast('Could not save. Check your connection and try again.',{kind:'bad'});return false}
+      APPR=v;toast(`Approvers for ${n} saved. They apply at once.`);renderView();
+    }});
+}
 /* Employee Page (/employee/): what deployed employees see and may file. The default for everyone is config/employeepage;
    one employee can have their own list (their 201 file → Employee page account). Both are saved through hris-admin,
    and the server function hris-me sends the employee only those parts. */
@@ -5245,7 +5291,7 @@ function splitText(x){
   return`<b>With pay</b>: ${daysTxt(x.paid)} paid. ${x.pool?`<b>${f2(x.credit)}</b> deducted from ${lb} credits (${f2(x.avail)} available).${no>0?` <b>${daysTxt(no)}</b> paid by the company without credits.`:''}`:'This leave type does not use leave credits.'}${x.unpaid>0?` <b>${daysTxt(x.unpaid)}</b> without pay.`:''}`;
 }
 const payChip=l=>l.pay&&l.status!=='Declined'?`<span class="chip ${l.pay==='with'?'ok':'warn'}">${payWord(l.pay)}${l.pay==='with'&&l.payDays<l.days?` · ${+r2(l.payDays)} of ${l.days} days`:''}</span>`:'';
-const canSetPay=l=>myStep()==='HR'&&canDecide('leaves')&&!!EMP[l.employeeId]&&(l.status==='Approved'||!!hrStep(l));
+const canSetPay=l=>isFirst('leaves')&&canDecide('leaves')&&!!EMP[l.employeeId]&&(l.status==='Approved'||!!hrStep(l));
 function payFields(l){
   const x=leaveSplit(l,'with'),def=l.pay==='with'?l.payDays:x.pool&&x.avail>0?Math.min(l.days,r2(x.avail)):l.days,cur=l.pay||(l.type==='Leave Without Pay'?'without':'');
   return`<fieldset id="lp-set"><legend>Leave pay <span class="req" aria-hidden="true">*</span></legend>
@@ -5284,10 +5330,11 @@ function decide(id,k){
     :`<dl class="summary"><dt>Permit</dt><dd>${esc(rec.no)}</dd><dt>Employee</dt><dd>${esc(reqName(rec))}</dd><dt>Site location</dt><dd>${esc([siteClient(rec),siteLoc(rec)].filter(Boolean).join(' · ')||'—')}</dd><dt>Leave</dt><dd>${ptwLeaveText(rec)}</dd><dt>Return to work</dt><dd>${fmt(rec.returnDate)}</dd><dt>Attachment</dt><dd>${(rec.attachments||[]).length?(rec.attachments.length+' file'+(rec.attachments.length===1?'':'s')):'None'}</dd></dl>${!dec&&needsFit(rec)?`<div class="silline warn">${ic('alert')}<span>Return from <b>sick leave</b> with no fit-to-work or medical certificate attached. Check that the employee is fit to work before issuing the permit.</span></div>`:''}`;
   const what=col==='leaves'?'leave request':col==='overtime'?'overtime request':'permit to work';
   // HR's approval is the first step and leaves the request Pending; the Owner's approval (or anyone's decline) is final
-  const step=myStep(),first=!dec&&step==='HR',hr=hrStep(rec);
-  if(first&&hr)return toast(`HR already approved this ${what}. It now needs the Owner’s approval (gladness311@gmail.com).`);
-  // the Owner approves only after HR (hrd02) has
-  if(!dec&&!first&&!hr)return toast(`HR (hrd02.goldenbear@gmail.com) has to approve this ${what} first. You can approve it after that.`,{kind:'bad'});
+  const hr=hrStep(rec),first=!dec&&!hr&&isFirst(col),step=first||dec&&!hr&&isFirst(col)&&!isFinal(col)?'HR':'Owner';
+  if(!canDecide(col))return toast(`Only HR (${apprWho(col,'first')}) and the Owner (${apprWho(col,'final')}) can decide a ${what}. Change them in Settings → Approvers.`,{kind:'bad'});
+  if(!dec&&hr&&!isFinal(col))return toast(`HR already approved this ${what}. It now needs the Owner’s approval (${apprWho(col,'final')}).`);
+  // the Owner approves only after HR has
+  if(!dec&&!first&&!hr)return toast(`HR (${apprWho(col,'first')}) has to approve this ${what} first. You can approve it after that.`,{kind:'bad'});
   const isPtwIssue=col==='permits'&&!dec&&!first;
   const stepNote=`<div class="silline">${ic('info')}<span>${dec?`You are declining as <b>${step}</b>. This is final.`:first?`You are approving as <b>HR</b> (first approval). It stays pending until the <b>Owner</b> also approves.`:`You are approving as the <b>Owner</b> (final approval). HR approved it${hr.via==='Jotform'?' in Jotform':''} on ${fmtTs(hr.at)}.`}</span></div>`+(hr&&hr.remarks?`<div class="silline">${ic('info')}<span><b>HR remarks:</b> <span style="white-space:pre-wrap">${esc(hr.remarks)}</span></span></div>`:'');
   openModal({title:isPtwIssue?'Issue Permit to Work':`${dec?'Decline':'Approve'} ${what}${first?' (HR)':''}`,body:sum+(col==='leaves'&&!dec?(first?payFields(rec):creditPanel(rec)):'')+stepNote+field({id:'dc-rem',name:'remarks',label:dec?'Reason for declining':'Remarks (optional)',type:'textarea',req:dec,attrs:'style="min-height:80px"',help:dec?'The employee sees this reason.':''}),
@@ -6442,6 +6489,7 @@ const ACT={
   'me-signout':()=>{meMenu(false);confirmBox('Sign out?',`You are signed in as <b>${esc(ME.email)}</b>.`,'Sign out',()=>USER.signOut())},
   'ep-default':()=>epDefaultForm(),'my-file':(el,id)=>myFile(id),'my-open':(el,id)=>myOpenFile(id),'my-memo':(el,id)=>myMemo(id),'my-tab':(el,id)=>{MYTAB=id;renderView()},'my-reload':()=>{MYD=null;MYERR='';renderView()},
   'user-add':()=>userForm(),
+  'appr-edit':(el,id)=>apprForm(id),
   'user-edit':(el,id)=>userForm(id),
   'user-pass':(el,id)=>userPass(id),
   'user-onoff':(el,id)=>userOnOff(id),
@@ -6568,6 +6616,7 @@ async function init(){
     $('#syncdot').classList.add('live');$('#synctext').textContent='Records are saved and shared with your HR team.';
     db.doc('config/attendance').onSnapshot(s=>{const d=s.exists?s.data():null;ATTSET={...ATT_DEF,...(d||{})};if(MODE==='db')refresh()},()=>{});
     db.doc('config/stock').onSnapshot(s=>{STOCK=(s.exists&&s.data())||{items:[]};if(MODE==='db'&&(route==='withdrawals'||route==='stock'))refresh()},()=>{});
+    db.doc('config/approvers').onSnapshot(s=>{APPR=(s.exists&&s.data())||null;if(MODE==='db')refresh()},()=>{});
     db.doc('config/employeepage').onSnapshot(s=>{EMPPAGE=(s.exists&&s.data())||null;if(MODE==='db'&&(route==='settings'||route==='employees'))refresh()},()=>{});
     db.doc('config/applabels').onSnapshot(s=>{APPLBL=(s.exists&&s.data())||{options:[]};if(MODE==='db'&&route==='applicants')refresh()},()=>{});
     db.doc('config/app').onSnapshot(s=>{const was=DEMO;DEMO=!!(s.exists&&s.data()&&s.data().demo);const bar=$('#demobar');bar.hidden=!DEMO;
