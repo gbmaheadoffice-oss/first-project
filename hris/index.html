@@ -1835,7 +1835,9 @@ VIEWS.employees=function(){
 
 /* ---- Leaves ---- */
 /* request helpers: site location snapshot from the request, falling back to the employee's 201 file */
-const siteClient=r=>r.client||(EMP[r.employeeId]||{}).client||(r.jotform&&r.jotform.site)||'';
+// people with no 201 file (user, 2026-12-22: Patrick Fortuno, Department "h.o"): a Jotform Department naming the office counts as Head Office
+const hoDept=r=>/^\s*(h\.?\s*o\.?|head\s*office|main\s*office|gbma(\s*office)?)\s*$/i.test(String(r.department||(r.jotform&&r.jotform.department)||''))?OFFICE:'';
+const siteClient=r=>r.client||(EMP[r.employeeId]||{}).client||(r.jotform&&r.jotform.site)||hoDept(r)||'';
 /* Requests from Jotform keep what the employee typed (r.jotform); that name shows until HR links a 201 file */
 const reqName=r=>EMP[r.employeeId]?fullName(EMP[r.employeeId]):(r.jotform&&r.jotform.name)||'Unknown employee';
 const reqChips=r=>hrChip(r)+(r&&r.source==='jotform'?` <span class="chip info" title="Filed on Jotform">Jotform</span>`:'')+(r&&!EMP[r.employeeId]?` <span class="chip warn" title="Link this request to the employee's 201 file">${ic('alert')}No 201 match</span>`:'');
@@ -5360,7 +5362,9 @@ function setPay(id){
 function decide(id,k){
   const[col,status]=k.split(':');const rec=S[col].find(x=>x.id===id);if(!rec)return;
   const dec=status==='Declined';const e=EMP[rec.employeeId];
-  if(!e&&!dec)return toast('Link this request to the employee’s 201 file first: open it and use Link to employee.',{kind:'bad'});
+  // a leave or overtime of someone with no 201 file can still be approved (user, 2026-12-22); a Permit to Work prints the 201 details
+  if(!e&&!dec&&col==='permits')return toast('Link this permit to the employee’s 201 file first: open it and use Link to employee.',{kind:'bad'});
+  const no201=!e?`<div class="silline warn">${ic('alert')}<span><b>${esc(reqName(rec))}</b> is not in the 201 files${siteClient(rec)?` (${esc(siteClient(rec))})`:''}. You can still ${dec?'decline':'approve'} it, but ${col==='leaves'?'no leave credits are deducted, and ':''}Payroll pays it only after the request is linked to a 201 file (open it → Link to employee).</span></div>`:'';
   const sum=col==='overtime'
     ?`<dl class="summary"><dt>Employee</dt><dd>${esc(reqName(rec))}</dd><dt>Site location</dt><dd>${esc([siteClient(rec),siteLoc(rec)].filter(Boolean).join(' · ')||'—')}</dd><dt>Date of overtime</dt><dd>${fmt(rec.date)}</dd><dt>Hours</dt><dd>${otHours(rec)}</dd><dt>Reason</dt><dd>${esc(rec.reason||'—')}</dd></dl>`
     :col==='leaves'
@@ -5375,7 +5379,7 @@ function decide(id,k){
   if(!dec&&!first&&!hr)return toast(`HR (${apprWho(col,'first')}) has to approve this ${what} first. You can approve it after that.`,{kind:'bad'});
   const isPtwIssue=col==='permits'&&!dec&&!first;
   const stepNote=`<div class="silline">${ic('info')}<span>${dec?`You are declining as <b>${step}</b>. This is final.`:first?`You are approving as <b>HR</b> (first approval). It stays pending until the <b>Owner</b> also approves.`:`You are approving as the <b>Owner</b> (final approval). HR approved it${hr.via==='Jotform'?' in Jotform':''} on ${fmtTs(hr.at)}.`}</span></div>`+(hr&&hr.remarks?`<div class="silline">${ic('info')}<span><b>HR remarks:</b> <span style="white-space:pre-wrap">${esc(hr.remarks)}</span></span></div>`:'');
-  openModal({title:isPtwIssue?'Issue Permit to Work':`${dec?'Decline':'Approve'} ${what}${first?' (HR)':''}`,body:sum+(col==='leaves'&&!dec?(first?payFields(rec):creditPanel(rec)):'')+stepNote+field({id:'dc-rem',name:'remarks',label:dec?'Reason for declining':'Remarks (optional)',type:'textarea',req:dec,attrs:'style="min-height:80px"',help:dec?'The employee sees this reason.':''}),
+  openModal({title:isPtwIssue?'Issue Permit to Work':`${dec?'Decline':'Approve'} ${what}${first?' (HR)':''}`,body:sum+no201+(col==='leaves'&&!dec?(first?payFields(rec):creditPanel(rec)):'')+stepNote+field({id:'dc-rem',name:'remarks',label:dec?'Reason for declining':'Remarks (optional)',type:'textarea',req:dec,attrs:'style="min-height:80px"',help:dec?'The employee sees this reason.':''}),
     submitLabel:dec?'Decline':isPtwIssue?'Issue permit':first?'Approve as HR':'Approve',submitClass:dec?'bad':'ok',onOpen:f=>{if(col==='leaves'&&first)payWire(f,rec)},
     onSubmit:async(fd,f)=>{
       const prev=clone(rec),rem=String(fd.get('remarks')||'').trim(),now=new Date().toISOString();
