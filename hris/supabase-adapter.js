@@ -313,13 +313,14 @@ const downloads={
 };
 
 /* the Audit trail page reads the log (the database lets only admins read it) */
-user.audit=async({from,to,actor,action,collection,q,before,limit})=>{
-  let r=sb.from('hris_audit').select('*').order('id',{ascending:false}).limit(limit||100);
+user.audit=async({from,to,actor,action,collection,q,before,limit,offset,count})=>{
+  let r=sb.from('hris_audit').select('*',count?{count:'exact'}:undefined).order('id',{ascending:false});
+  r=offset!=null?r.range(offset,offset+(limit||100)-1):r.limit(limit||100);
   if(from)r=r.gte('at',from);if(to)r=r.lt('at',to);if(actor)r=r.eq(actor==='system'?'source':'actor',actor);
   if(action)r=action.endsWith('*')?r.like('action',action.slice(0,-1)+'%'):r.eq('action',action);
   if(collection)r=r.eq('collection',collection);if(before)r=r.lt('id',before);
   if(q){const t=String(q).replace(/[%,()*\\]/g,' ').trim();if(t)r=r.or(`label.ilike.*${t}*,actor_name.ilike.*${t}*,actor_email.ilike.*${t}*,doc_id.ilike.*${t}*`)}
-  const{data,error}=await r;if(error)throw{message:error.message};return data;
+  const{data,error,count:total}=await r;if(error)throw{message:error.message};if(count)data.total=total||0;return data;
 };
 const impl={db,user,assets,downloads};
 window.claude={use:async name=>{await ready;if(!impl[name])throw{code:'capability_disabled'};return impl[name]}};
