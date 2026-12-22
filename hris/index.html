@@ -1488,7 +1488,7 @@ function poDocHtml(p){
     <tfoot><tr><td colspan="5" class="r">TOTAL AMOUNT (PHP)</td><td class="r">${poMoney(poTotal(p))}</td></tr></tfoot></table></div>
     ${p.notes?`<p class="po-note"><b>NOTES:</b> ${esc(p.notes)}</p>`:''}
     ${p.rev?`<p class="po-note"><b>REVISION ${p.rev}:</b> ${fmtDT(p.createdAt)}${p.revReason?`. ${esc(p.revReason)}`:''}. This replaces the earlier copy of ${esc(p.base)}.</p>`:''}
-    <div class="po-sigs"><div><b>${esc(poWho(p))||'&nbsp;'}</b><span>PREPARED BY</span></div><div><b>${PO_OWNER.name}</b><span>APPROVED BY (${PO_OWNER.title.toUpperCase()})</span></div><div><b>&nbsp;</b><span>CONFORME: SUPPLIER<br>SIGNATURE OVER PRINTED NAME / DATE</span></div></div>
+    <div class="po-sigs"><div><b>${esc(poWho(p).toUpperCase())||'&nbsp;'}</b><span>PREPARED BY</span></div><div><b>${PO_OWNER.name.toUpperCase()}</b><span>APPROVED BY (${PO_OWNER.title.toUpperCase()})</span></div><div><b>&nbsp;</b><span>CONFORME: SUPPLIER<br>SIGNATURE OVER PRINTED NAME / DATE</span></div></div>
     <p class="po-stamp">GENERATED ${fmtDT(p.createdAt)}${p.editedAt?` · EDITED ${fmtDT(p.editedAt)}`:''}${p.sentAt?` · SENT ${fmtDT(p.sentAt)}`:''}${next?` · REPLACED BY ${esc(poNo(next))} ON ${fmtDT(p.supersededAt)}`:''}</p></article>`;
 }
 function viewPO(id){
@@ -1621,7 +1621,7 @@ async function poPdf(p){
   if(p.notes)para('NOTES:',p.notes);
   if(p.rev)para(`REVISION ${p.rev}:`,`${fmtDT(p.createdAt)}${p.revReason?'. '+p.revReason:''}. This replaces the earlier copy of ${p.base}.`);
   if(y+80>H-60)newPage();y+=40;
-  const sw=(CW-40)/3;[[poWho(p),'PREPARED BY'],[PO_OWNER.name,`APPROVED BY (${PO_OWNER.title.toUpperCase()})`],['','CONFORME: SUPPLIER']].forEach(([n,l],i)=>{const x=M+i*(sw+20);
+  const sw=(CW-40)/3;[[poWho(p).toUpperCase(),'PREPARED BY'],[PO_OWNER.name.toUpperCase(),`APPROVED BY (${PO_OWNER.title.toUpperCase()})`],['','CONFORME: SUPPLIER']].forEach(([n,l],i)=>{const x=M+i*(sw+20);
     if(n)txt(n,x+sw/2,y-4,{bold:1,align:'center'});pg.drawLine({start:{x,y:H-y},end:{x:x+sw,y:H-y},thickness:.7,color:ink});txt(l,x+sw/2,y+11,{size:8,align:'center',color:grey});if(i===2)txt('SIGNATURE OVER PRINTED NAME / DATE',x+sw/2,y+21,{size:7.5,align:'center',color:grey})});
   // footer and time stamp on every page; a big mark on an old copy
   const printed=fmtDT(new Date().toISOString());
@@ -1641,7 +1641,7 @@ function poSheet(X,wb,p,sheet){
     ['SUPPLIER:',s.name],['ADDRESS:',s.address],['CONTACT PERSON:',s.contact],['PHONE:',s.phone],['EMAIL:',s.email],['DELIVERY DATE:',p.deliveryDate?longD(p.deliveryDate):''],['PAYMENT TERMS:',p.terms],['DELIVER TO:',p.deliverTo],
     ['REQUISITION:',poReq(p)],['GENERATED:',fmtDT(p.createdAt)],['LAST EDITED:',p.editedAt?fmtDT(p.editedAt):''],['REVISION:',p.rev?`rev.${p.rev}${p.revReason?' – '+p.revReason:''}`:'']]);
   const body=items.map((i,n)=>[n+1,i.item,offNum(i.qty)||i.qty||'',i.unit||'',i.price===''||i.price==null?'':offNum(i.price),poAmt(i)]);
-  const after=[[],...(p.notes?[['NOTES:',p.notes]]:[]),[],[],['PREPARED BY','','APPROVED BY','','CONFORME: SUPPLIER'],[poWho(p),'',PO_OWNER.name,'',''],['','',PO_OWNER.title.toUpperCase(),'','SIGNATURE OVER PRINTED NAME / DATE']];
+  const after=[[],...(p.notes?[['NOTES:',p.notes]]:[]),[],[],['PREPARED BY','','APPROVED BY','','CONFORME: SUPPLIER'],[poWho(p).toUpperCase(),'',PO_OWNER.name.toUpperCase(),'',''],['','',PO_OWNER.title.toUpperCase(),'','SIGNATURE OVER PRINTED NAME / DATE']];
   const aoa=top.concat(info,[[`PURCHASE ORDER  ·  ${poNo(p)}`],COLS],body,[['TOTAL','','','','',poTotal(p)]],after);
   const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[22,46,10,12,16,18].map(w=>({wch:w}));
   const first=top.length+info.length+2,tot=first+body.length;
