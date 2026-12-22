@@ -372,6 +372,28 @@ svg.i.sm{width:14px;height:14px}
 .ltr-conf{margin-top:18px}
 .ltr-cc{margin-top:20px;border-bottom:1px solid #111;padding-bottom:4px;font-size:14px}
 @media (max-width:720px){.memo-doc.letter{padding:18px}.ltr-sigs{grid-template-columns:1fr}}
+/* Purchase Orders: the PO as printed (PDF look) */
+.po-doc{position:relative;overflow:hidden;background:#fff;color:#111;border:1px solid var(--line);border-radius:8px;padding:22px 26px;font:13px/1.4 Arial,Helvetica,sans-serif}
+.po-doc .lh{display:block;width:100%;max-width:420px;height:auto;margin:0 auto 6px}
+.po-doc h3{margin:8px 0 0;text-align:center;color:#002060;font-size:20px;letter-spacing:.08em}
+.po-doc .po-no{margin:2px 0 14px;text-align:center;font-weight:700}
+.po-two{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-bottom:12px;align-items:start}
+.po-kv{width:100%;border-collapse:collapse;border:1px solid #999}
+.po-kv caption{text-align:left;background:#002060;color:#fff;font-weight:700;padding:3px 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.po-kv th{text-align:left;font-weight:400;color:#555;padding:3px 8px;width:105px;vertical-align:top;white-space:nowrap}
+.po-kv td{padding:3px 8px;overflow-wrap:anywhere;white-space:pre-wrap}
+.po-items{width:100%;min-width:560px;border-collapse:collapse;margin:0 0 12px}
+.po-items th{background:#002060;color:#fff;padding:5px 6px;font-size:12px;text-align:left;border:1px solid #002060}
+.po-items td{border:1px solid #bbb;padding:4px 6px;vertical-align:top}
+.po-items .r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.po-items tfoot td{font-weight:700;background:#fbd4b4}
+.po-doc .po-note{margin:0 0 8px;white-space:pre-wrap}
+.po-sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:30px;text-align:center;font-size:12px}
+.po-sigs b{display:block;min-height:1.3em}.po-sigs span{display:block;border-top:1px solid #111;padding-top:3px;color:#555}
+.po-stamp{margin:16px 0 0;font-size:11px;color:#666;border-top:1px dashed #bbb;padding-top:6px}
+.po-wm{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%) rotate(-25deg);font:700 72px Arial,sans-serif;color:rgba(200,40,40,.15);pointer-events:none;white-space:nowrap}
+.po-edit input{width:100%}
+@media (max-width:720px){.po-two,.po-sigs{grid-template-columns:1fr}.po-doc{padding:16px}}
 .scale-key{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:13.5px;color:var(--muted)}
 .scale-key b{color:var(--ink)}
 fieldset.factor{border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 6px}
@@ -708,8 +730,8 @@ const susDays=label=>{const r=/^(\d+) Days/.exec(label||'');return r?+r[1]:0};
 function susEnd(from,days){let d=from,k=1;while(parse(d).getDay()===0)d=addDays(d,1);const start=d;while(k<days){d=addDays(d,1);if(parse(d).getDay()!==0)k++}return{from:start,to:d,resume:nextWorkday(d)}}
 
 /* ---------------- state + storage ---------------- */
-const COLS=['employees','leaves','permits','overtime','memos','attendance','applicants','clientevals','evalinvites','grievances','timekeep','trips','purchases','withdrawals','stockins'];
-const S={employees:[],leaves:[],permits:[],overtime:[],memos:[],attendance:[],applicants:[],clientevals:[],evalinvites:[],grievances:[],timekeep:[],trips:[],purchases:[],withdrawals:[],stockins:[]};
+const COLS=['employees','leaves','permits','overtime','memos','attendance','applicants','clientevals','evalinvites','grievances','timekeep','trips','purchases','withdrawals','stockins','pos'];
+const S={employees:[],leaves:[],permits:[],overtime:[],memos:[],attendance:[],applicants:[],clientevals:[],evalinvites:[],grievances:[],timekeep:[],trips:[],purchases:[],withdrawals:[],stockins:[],pos:[]};
 let EMP={};
 let DB=null,USER=null,MEID=null,MODE='loading',ASSETS=null,DEMO=false;const UPL={};
 let ME={role:'',approver:'',access:null}; // the signed-in account's access (Settings → User access)
@@ -719,8 +741,8 @@ let ME={role:'',approver:'',access:null}; // the signed-in account's access (Set
 // (sites: null = all). Accounts made before per-part access (no access saved) keep full access, view-only
 // ones without Edit. The database stops view-only accounts from changing records; the rest is applied here.
 const PARTS={approvals:'Approvals',applicants:'Applicants',employees:'201 Files',leaves:'Leave Management',attendance:'Attendance',evaluations:'Evaluations & Regularization',comms:'Company Communications',da:'DA & Grievances',payroll:'Payroll',trips:'Trip Tickets',purchases:'Purchase Requisitions',withdrawals:'Withdrawals'};
-const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stock:'withdrawals',settings:'admin'};
-const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stockins:'withdrawals'};
+const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',pos:'purchases',withdrawals:'withdrawals',stock:'withdrawals',settings:'admin'};
+const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stockins:'withdrawals',pos:'purchases'};
 const acc=p=>{
   if(ME.role==='admin')return{view:true,edit:true,sites:null};
   if(p==='admin')return{view:false,edit:false,sites:null};
@@ -746,7 +768,7 @@ function siteOf(c,r){
 const siteOK=(p,site)=>{const s=acc(p).sites;return!s||site==null||s.includes(site)};
 const recOK=(p,c,r)=>canView(p)&&siteOK(p,siteOf(c,r));
 // which records each page lists, so every page only shows the sites its part allows
-const PAGE_COLS={approvals:['leaves','permits','overtime','trips','purchases','withdrawals','employees'],trips:['trips'],purchases:['purchases'],withdrawals:['withdrawals'],employees:['employees'],leaves:['leaves','permits','employees'],attendance:['attendance','overtime','employees'],evaluations:['employees','clientevals','evalinvites'],comms:['memos','employees'],da:['memos','employees','grievances'],payroll:['timekeep','employees']};
+const PAGE_COLS={approvals:['leaves','permits','overtime','trips','purchases','withdrawals','employees'],trips:['trips'],purchases:['purchases','pos'],withdrawals:['withdrawals'],employees:['employees'],leaves:['leaves','permits','employees'],attendance:['attendance','overtime','employees'],evaluations:['employees','clientevals','evalinvites'],comms:['memos','employees'],da:['memos','employees','grievances'],payroll:['timekeep','employees']};
 // run fn with S limited to what the account may see: on a page, by that page's part; on the dashboard and in the
 // menu counts, each kind of record by its own part
 function scoped(rt,fn){
@@ -768,7 +790,7 @@ const pageEdit=()=>!!PART_OF[route]&&PART_OF[route]!=='admin'&&canEdit(PART_OF[r
 const canDecide=col=>col==='withdrawals'&&myStep()!=='Owner'?canEdit(col):OFF[col]?myStep()==='Owner'&&(canEdit(col)||canEdit('approvals')):['leaves','permits','overtime'].includes(col)&&(canEdit(COL_PART[col])||canEdit('approvals'));
 const mayWrite=col=>canEdit(COL_PART[col]||'')||canDecide(col)||(col==='memos'&&canEdit('da'))||pageEdit();
 // buttons that change records, by part; hidden when the account cannot edit that part
-const ACT_PART={'add-emp':'employees','edit-emp':'employees',upload:'employees','del-file':'employees','import-201':'employees','change-status':'employees','cross-check':'employees',
+const ACT_PART={'po-edit':'purchases','po-revise':'purchases','po-mail':'purchases','po-make':'purchases','add-emp':'employees','edit-emp':'employees',upload:'employees','del-file':'employees','import-201':'employees','change-status':'employees','cross-check':'employees',
   'set-eoc':'evaluations','eop-notice':'evaluations','reg-contract':'evaluations',
   'file-leave':'leaves','req-permit':'leaves',decide:'leaves',del:'leaves','apr-decide':'approvals',
   'att-edit':'attendance','att-import':'attendance','decide-ot':'attendance','link-ot':'attendance','pol-save':'attendance','pol-discard':'attendance',
@@ -782,7 +804,7 @@ function applyAccessCss(){
   st.textContent=hide.length?hide.map(a=>`[data-act="${a}"]`).join(',')+'{display:none!important}':'';
 }
 const LS='manpower-hris-v1';
-const UI={stk:{tab:'All',q:''},app:{tab:'New',q:'',pos:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},trip:{tab:'Pending',q:'',from:'',to:''},purch:{tab:'Pending',q:'',from:'',to:''},wdr:{tab:'Pending',q:'',from:'',to:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
+const UI={stk:{tab:'All',q:''},po:{tab:'All',q:''},app:{tab:'New',q:'',pos:''},emp:{q:'',client:'',dept:'',type:'st:Active',tag:'',inc:false},leave:{tab:'Pending',q:''},permit:{tab:'Pending',q:''},ot:{tab:'Pending',q:''},apr:{tab:'All',step:'all',q:''},tk:{id:'',tab:'All',client:'',q:'',mode:'day',day:'',dtab:'All'},pr:{q:'',client:''},trip:{tab:'Pending',q:'',from:'',to:''},purch:{tab:'Pending',q:'',from:'',to:''},wdr:{tab:'Pending',q:'',from:'',to:''},otrep:{tab:'All',mode:'day',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',q:''},lrep:{tab:'All',from:today().slice(0,8)+'01',to:(d=>iso(new Date(d.getFullYear(),d.getMonth()+1,0)))(new Date()),client:'',type:'',q:''},ev:{scope:'prob',q:''},grv:{tab:'Open',q:''},memo:{tab:'All',type:'',q:'',part:'Notice to Explain'},cmemo:{tab:'Open',type:'',q:''},hol:{tab:'Upcoming',type:'',q:''},att:{month:today().slice(0,7),from:'',to:'',preset:'',custom:false,client:'',tab:'All',q:''}};
 
 function persistLocal(){try{localStorage.setItem(LS,JSON.stringify({...S,attset:ATTSET}))}catch(e){}}
 async function save(col,obj){
@@ -938,6 +960,7 @@ const ROUTES={
   payrun:{t:'Payroll',nav:'Payroll',icon:'wallet'},
   trips:{t:'Trip Tickets',nav:'Trip Tickets',icon:'truck'},
   purchases:{t:'Purchase Requisitions',nav:'Purchase Requisitions',icon:'cart'},
+  pos:{t:'Purchase Orders',nav:'Purchase Orders',icon:'clip'},
   withdrawals:{t:'Withdrawals',nav:'Withdrawals',icon:'box'},
   stock:{t:'Stock Room',nav:'Stock Room',icon:'layers'},
   settings:{t:'Settings',nav:'Settings',icon:'gear'}
@@ -986,7 +1009,7 @@ function renderNav(){
   const glink=(g,n)=>{const G=NAV_GROUPS[g],r=lastOf[g];if(!canView(PART_OF[r]))return'';return`<a href="#${r}" data-act="nav" data-id="${r}" ${groupOf(route)===g?'aria-current="page"':''}>${ic(G.icon)}<span>${G.name}</span>${n?`<span class="cnt num" aria-label="${n} pending">${n}</span>`:''}</a>`};
   $('#nav').innerHTML=(ME.employeeId||ME.role==='self'?link('me'):'')+(ME.role==='self'?'':link('dashboard'))+link('approvals',canView('approvals')?scoped('approvals',()=>approvalItems().filter(x=>!fixedStep()||myTurn(x.r)).length):0)+
    (ME.role==='self'?'':`<button class="grp" data-act="grp" aria-expanded="${groupOpen}" aria-controls="grp1">${ic('clip')}<span>Operations &amp; HR</span><span class="gb num">${tot}</span>${ic('chev','i chev')}</button>
-    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}${link('withdrawals',c.withdrawals)}${link('stock')}</div>${glink('pay')}`);
+    <div id="grp1" ${groupOpen?'':'hidden'}>${link('applicants',c.applicants)}${link('employees')}${glink('req',c.leaves+c.permits)}${glink('att',c.overtime)}${link('evaluations',c.evals)}${glink('comm')}${glink('dag',c.memos+c.grievances)}${link('trips',c.trips)}${link('purchases',c.purchases)}${link('pos',canView('purchases')?S.pos.filter(p=>p.status==='Draft').length:0)}${link('withdrawals',c.withdrawals)}${link('stock')}</div>${glink('pay')}`);
 }
 function render(focus){
   if(ME.role==='self'&&route!=='me')route='me'; // My Page is all this account has
@@ -1196,7 +1219,7 @@ function offView(col){
     (trip?`<td class="num" style="white-space:nowrap"><b>${fmt(r.date)}</b><div class="sub">${esc(r.time||'')}</div></td><td>${esc(tripCar(r)||'—')}</td><td style="max-width:220px;overflow-wrap:anywhere">${esc(r.destination||'—')}</td><td style="max-width:260px;overflow-wrap:anywhere">${esc(r.purpose||'—')}<div class="sub">${r.passengers?'With '+esc(r.passengers):''}</div></td>`
       :wd?`<td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td style="max-width:300px;overflow-wrap:anywhere">${esc(wdItems(r).slice(0,4).join(', ')||'—')}${prItems(r).length>4?` <span class="sub">and ${prItems(r).length-4} more</span>`:''}</td><td class="r num">${(r.items||[]).length}</td>`
       :`<td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td style="max-width:360px;overflow-wrap:anywhere">${esc(prItems(r).slice(0,3).join(', ')||'—')}${prItems(r).length>3?` <span class="sub">and ${prItems(r).length-3} more</span>`:''}</td><td class="r num">${(r.items||[]).length}</td><td class="r num"><b>${peso(r.total)}</b></td>`)+
-    `<td>${statusChip(r.status)}${wd?hrChip(r)+relChip(r):''}</td><td><div class="acts" data-write>${offActs(col,r)}</div></td></tr>`;
+    `<td>${statusChip(r.status)}${wd?hrChip(r)+relChip(r):''}${col==='purchases'&&poCur(r.id)?`<div class="sub">${esc(poNo(poCur(r.id)))}</div>`:''}</td><td><div class="acts" data-write>${offActs(col,r)}</div></td></tr>`;
   h+=`<div class="tw"><table class="tbl" style="min-width:${wd?820:1050}px"><thead><tr>${trip?'<th>Driver</th><th>Departure</th><th>Vehicle</th><th>Destination</th><th>Purpose</th>':wd?'<th>Requestor</th><th>Date Filed</th><th>Items</th><th class="r">No. of Items</th>':'<th>Requestor</th><th>Date of Request</th><th>Items</th><th class="r">No. of Items</th><th class="r">Total Amount</th>'}<th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody>
     ${trip||wd?'':`<tfoot><tr class="tk-total"><td colspan="3"><b>TOTAL · ${list.length} requisition${list.length===1?'':'s'}</b></td><td></td><td class="r num"><b>${peso(list.reduce((t,r)=>t+(r.total||0),0))}</b></td><td colspan="2"></td></tr></tfoot>`}</table></div>`;
   return h+'</section>';
@@ -1299,6 +1322,13 @@ function offMail(col,r){
   const p=r.jotformPush;if(!p)return r.jotformPushError?'Jotform did not accept the decision yet. It is tried again every 5 minutes.':`Not sent to Jotform yet. It goes out within about 5 minutes, then Jotform emails the ${w}.`;
   return p.result==='sent'?`Sent to Jotform on ${fmtDT(p.at)}. Jotform emails the ${w}${to?` at ${to}`:''}.`:`Jotform: ${p.result}. Please tell the ${w} yourself.`;
 }
+// the purchase order of a requisition, in its window
+function poSect(r){
+  const p=poCur(r.id);
+  if(p)return`<section class="sect"><h4>Purchase order</h4><p style="margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="link" data-act="po-view" data-id="${p.id}"><b>${esc(poNo(p))}</b></button>${poChip(p)}<span class="sub">${poSup(p).name?esc(poSup(p).name)+' · ':''}${peso(poTotal(p))}</span></p></section>`;
+  if(r.status!=='Approved')return'';
+  return`<section class="sect"><h4>Purchase order</h4><p class="help" style="margin:0 0 8px">None yet. This requisition was approved before purchase orders were made automatically.</p>${canPO()&&window.HRIS_SB?`<button type="button" class="btn sm" data-act="po-make" data-id="${r.id}">${ic('plus')}Make purchase order</button>`:''}</section>`;
+}
 function viewOffice(col,id){
   const r=S[col].find(x=>x.id===id),C=OFF[col];if(!r||!canView(C.part))return;const trip=col==='trips',wd=col==='withdrawals',j=r.jotform||{},h1=wd&&(r.hrApproval||((r.jotformDecision||{}).steps||[]).find(x=>x.outcome==='Approved'));
   const kv=([l,v])=>`<div><dt>${l}</dt><dd style="white-space:pre-wrap;overflow-wrap:anywhere">${v?esc(v):'—'}</dd></div>`;
@@ -1308,7 +1338,7 @@ function viewOffice(col,id){
     <div><dt>Status</dt><dd>${esc(r.status)}${r.decidedAt?` by ${decider(r)} · ${fmtTs(r.decidedAt)}`:''}</dd></div><div><dt>Email to ${C.who}</dt><dd>${esc(offMail(col,r))}</dd></div>
     ${h1?`<div><dt>Custodian approval</dt><dd>${r.hrApproval?'In the HRIS':esc(h1.by)+' on Jotform'} · ${fmtTs(h1.at)}${h1.remarks||h1.comment?`<br>“${esc(h1.remarks||h1.comment)}”`:''}</dd></div>`:''}${r.released?`<div><dt>Released</dt><dd style="white-space:pre-wrap">${fmtTs(r.released.at)}${r.released.via==='jotform'?' · marked complete in Jotform':''}${r.released.qty?`\nQuantity released: ${esc(r.released.qty)}`:''}${r.released.remarks?`\n${esc(r.released.remarks)}`:''}</dd></div>${stockSay(r)?`<div><dt>Stock room</dt><dd style="white-space:pre-wrap">${esc(stockSay(r))}</dd></div>`:''}`:''}
     ${r.remarks?`<div style="grid-column:1/-1"><dt>${wd&&r.decidedName!=='Owner'?'Remarks':'Owner remarks'}</dt><dd style="white-space:pre-wrap">${esc(r.remarks)}</dd></div>`:''}</dl>
-    ${trip?`<section class="sect"><h4>Attachments</h4>${(r.attachments||[]).length?attList(col,r):'<p class="help" style="margin:0;color:var(--muted)">No file attached.</p>'}</section>`:`<section class="sect"><h4>Items requested</h4>${wd?wdTable(r):prTable(r)}</section>${wd?`<section class="sect"><h4>Attachments</h4>${attList(col,r)}</section>`:''}`}
+    ${trip?`<section class="sect"><h4>Attachments</h4>${(r.attachments||[]).length?attList(col,r):'<p class="help" style="margin:0;color:var(--muted)">No file attached.</p>'}</section>`:`<section class="sect"><h4>Items requested</h4>${wd?wdTable(r):prTable(r)}</section>${col==='purchases'?poSect(r):''}${wd?`<section class="sect"><h4>Attachments</h4>${attList(col,r)}</section>`:''}`}
     ${j.submissionId?`<p style="margin:8px 0 0"><a class="link" href="https://www.jotform.com/inbox/${JF_FORMS[col]}/${esc(j.submissionId)}" target="_blank" rel="noopener">${ic('ext')}Open in Jotform</a></p>`:''}`,
     foot:`<button type="button" class="btn ghost left" data-close>Close</button>${canRelease(r)?`<button type="button" class="btn" data-write data-act="wd-release" data-id="${r.id}">Mark as released</button>`:canFixStock(r)?`<button type="button" class="btn" data-write data-act="wd-release" data-id="${r.id}">Deduct from stock</button>`:''}${r.status==='Pending'&&canDecide(col)&&(!wd||myTurn(r))?`<button type="button" class="btn bad-ghost" data-write id="of-dec">Decline</button><button type="button" class="btn ok" data-write id="of-app">Approve</button>`:''}`,
     onOpen:f=>{const b=(s,st)=>{const el=f.querySelector(s);if(el)el.onclick=()=>decideOffice(id,col+':'+st)};b('#of-app','Approved');b('#of-dec','Declined')}});
@@ -1374,7 +1404,7 @@ function decideOffice(id,k){
       if(first&&hrStep(now)){toast('The Custodian already approved this withdrawal.',{kind:'bad'});return}
       if(first&&!dec){const prev=clone(now);await save(col,{...clone(now),hrApproval:{by:MEID,name:'Custodian',email:ME.email||'',at:new Date().toISOString(),remarks:String(fd.get('remarks')||'').trim()}});return void toast('Approved by the Custodian. It now waits for the Owner’s approval.',{undo:()=>{const c=S[col].find(x=>x.id===id);if(c&&c.jotformPushHR)return toast('This was already sent to Jotform, so it cannot be undone.',{kind:'bad'});return save(col,prev)}})}
       const prev=clone(now);await save(col,{...clone(now),status,remarks:String(fd.get('remarks')||'').trim(),decidedAt:new Date().toISOString(),decidedBy:MEID,decidedName:by});
-      toast(`${C.name} of ${offName(now)} ${status.toLowerCase()}.`,{undo:()=>{const c=S[col].find(x=>x.id===id);if(c&&c.jotformPush)return toast('This was already sent to Jotform, so it cannot be undone.',{kind:'bad'});return save(col,prev)}});
+      toast(`${C.name} of ${offName(now)} ${status.toLowerCase()}.${col==='purchases'&&!dec?' Its purchase order is made under Purchase Orders.':''}`,{undo:()=>{const c=S[col].find(x=>x.id===id);if(c&&c.jotformPush)return toast('This was already sent to Jotform, so it cannot be undone.',{kind:'bad'});return save(col,prev)}});
     }});
 }
 async function offXlsx(col){
@@ -1399,6 +1429,266 @@ async function offXlsx(col){
   const name=`GBMA ${C.name}s ${f.tab} ${today()}.xlsx`;
   try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Exported ${list.length} ${C.what}${list.length===1?'':'s'} to ${name}.`)}
   catch(err){if(err&&err.code==='declined')toast('Export cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'})}
+}
+
+/* ---------- Purchase Orders (user, 2026-12-22) ----------
+   An approved purchase requisition gets its PO at once (database trigger, supabase/sql/purchase_orders.sql), whether the
+   Owner approved in the HRIS or in Jotform: PO-YY-NNN, status Draft, with the requisition's items. Purchasing fills in the
+   supplier and prices, downloads it (PDF with the Golden Bear letterhead, or Excel) and emails it to the supplier
+   (Gmail opens with the message; the PDF is attached by hand) → Sent. A change after it was sent is a revision: a new
+   record "PO-26-001 rev.1"; the old one is kept, marked Superseded. Same access as Purchase Requisitions. */
+const PO_CO={name:'Golden Bear Manpower Agency',addr:'1088 Gov. Drive Bancal, Carmona Cavite',email:'hr.goldenbear@gmail.com',tel:'(046) 413-6733'};
+const PO_OWNER={name:'Gladys Espedillon',title:'Owner'};
+const PO_TERMS=['Cash on delivery (COD)','Cash in advance','7 days','15 days','30 days','60 days'];
+const poNo=p=>p.rev?`${p.base} rev.${p.rev}`:p.base;
+const poAmt=i=>r2(offNum(i.qty)*offNum(i.price));
+const poTotal=p=>r2((p.items||[]).reduce((t,i)=>t+poAmt(i),0));
+const poMoney=v=>(Number(v)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const poOf=pid=>S.pos.filter(p=>p.purchaseId===pid).sort((a,b)=>(b.rev||0)-(a.rev||0));
+const poCur=pid=>poOf(pid)[0];
+const poSup=p=>p.supplier||{};
+const poPR=p=>S.purchases.find(x=>x.id===p.purchaseId);
+const poWho=p=>p.requestor||(poPR(p)?offName(poPR(p)):'');
+const poReq=p=>[poWho(p),p.prDate?'filed '+longD(p.prDate):''].filter(Boolean).join(', ');
+const poChip=p=>p.status==='Sent'?`<span class="chip ok">${ic('send')}Sent</span>`:p.status==='Superseded'?`<span class="chip">${ic('copy')}Superseded</span>`:`<span class="chip warn">${ic('edit')}Draft</span>`;
+const canPO=()=>canEdit('purchases');
+const poFile=(p,ext)=>`${poNo(p)}${poSup(p).name?' - '+poSup(p).name.replace(/[.\s]+$/,''):''}.${ext}`.replace(/[\\/:*?"<>|]/g,'');
+function poList(){
+  const f=UI.po,q=f.q.trim().toLowerCase(),all=S.pos;
+  const list=all.filter(p=>(f.tab==='All'||p.status===f.tab)&&(!q||[poNo(p),poSup(p).name,poWho(p),...(p.items||[]).map(i=>i.item)].join(' ').toLowerCase().includes(q)))
+    .sort((a,b)=>String(b.base||'').localeCompare(String(a.base||''),undefined,{numeric:true})||(b.rev||0)-(a.rev||0));
+  return{all,list};
+}
+VIEWS.pos=function(){
+  const f=UI.po,{all,list}=poList(),n=s=>all.filter(p=>p.status===s).length;
+  let h=ph('Purchase Orders','Made automatically when the Owner approves a purchase requisition (here or in Jotform). Fill in the supplier and prices, then email it to the supplier. A change after it was sent makes a <b>revision</b> (for example PO-26-001 rev.1); the old PO is kept.');
+  h+=fbtnsHtml('po.tab','Show purchase orders',[['All',all.length,'clip',''],['Draft',n('Draft'),'edit','warn','Draft (not sent yet)'],['Sent',n('Sent'),'send','ok'],['Superseded',n('Superseded'),'copy','','Superseded (old copies)']],f.tab);
+  h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-po-q','po.q',f.q,'Search PO number, supplier, requestor, item')}</div>`;
+  if(!list.length)return h+emptyBlock(all.length?'No purchase orders here':'No purchase orders yet',all.length?'Try another tab or search.':'One is made as soon as a purchase requisition is approved.')+'</section>';
+  h+=`<div class="tw"><table class="tbl" style="min-width:980px"><thead><tr><th>PO No.</th><th>Supplier</th><th>Requested by</th><th>Items</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>${list.map(p=>`<tr class="click" data-act="po-view" data-id="${p.id}" tabindex="0">
+    <td style="white-space:nowrap"><b>${esc(poNo(p))}</b><div class="sub">${p.rev?'Revised':'Made'} ${fmtDT(p.createdAt)}</div></td>
+    <td style="max-width:220px;overflow-wrap:anywhere">${poSup(p).name?esc(poSup(p).name):'<span class="sub">Not filled in yet</span>'}</td>
+    <td>${esc(poWho(p)||'—')}<div class="sub">${p.prDate?'Filed '+fmt(p.prDate):''}</div></td>
+    <td style="max-width:300px;overflow-wrap:anywhere">${esc((p.items||[]).slice(0,3).map(i=>i.item).join(', ')||'—')}${(p.items||[]).length>3?` <span class="sub">and ${(p.items||[]).length-3} more</span>`:''}</td>
+    <td class="r num"><b>${peso(poTotal(p))}</b></td><td>${poChip(p)}${p.status==='Sent'&&p.sentAt?`<div class="sub">${fmtDT(p.sentAt)}</div>`:''}</td></tr>`).join('')}</tbody></table></div>`;
+  return h+'</section>';
+};
+// the PO as it is printed, for the window
+function poDocHtml(p){
+  const s=poSup(p),kv=(l,v)=>`<tr><th>${l}</th><td>${v?esc(v):'—'}</td></tr>`,items=(p.items||[]).filter(i=>i.item),next=p.supersededBy&&S.pos.find(x=>x.id===p.supersededBy);
+  return`<article class="po-doc">${p.status==='Superseded'?'<div class="po-wm" aria-hidden="true">SUPERSEDED</div>':''}
+    <img class="lh" src="regularization-letterhead.jpg" alt="Golden Bear Manpower Agency, 1088 Gov. Drive Bancal, Carmona Cavite">
+    <h3>PURCHASE ORDER</h3><p class="po-no">${esc(poNo(p))}</p>
+    <div class="po-two"><table class="po-kv"><caption>Supplier</caption>${kv('Name',s.name)}${kv('Address',s.address)}${kv('Contact person',s.contact)}${kv('Phone',s.phone)}${kv('Email',s.email)}</table>
+    <table class="po-kv"><caption>Order details</caption>${kv('PO date',p.date?longD(p.date):'')}${kv('Delivery date',p.deliveryDate?longD(p.deliveryDate):'')}${kv('Payment terms',p.terms)}${kv('Deliver to',p.deliverTo)}${kv('Requisition',poReq(p))}</table></div>
+    <div class="tw" style="margin:0"><table class="po-items"><thead><tr><th style="width:34px">No.</th><th>Description</th><th class="r">Qty</th><th>Unit</th><th class="r">Unit Price</th><th class="r">Amount</th></tr></thead>
+    <tbody>${items.length?items.map((i,n)=>`<tr><td>${n+1}</td><td style="overflow-wrap:anywhere">${esc(i.item)}</td><td class="r">${esc(i.qty||'')}</td><td>${esc(i.unit||'')}</td><td class="r">${i.price===''||i.price==null?'—':poMoney(offNum(i.price))}</td><td class="r">${poMoney(poAmt(i))}</td></tr>`).join(''):'<tr><td colspan="6">No items.</td></tr>'}</tbody>
+    <tfoot><tr><td colspan="5" class="r">TOTAL AMOUNT (PHP)</td><td class="r">${poMoney(poTotal(p))}</td></tr></tfoot></table></div>
+    ${p.notes?`<p class="po-note"><b>Notes:</b> ${esc(p.notes)}</p>`:''}
+    ${p.rev?`<p class="po-note"><b>Revision ${p.rev}</b> of ${esc(p.base)}, ${fmtDT(p.createdAt)}${p.revReason?`: ${esc(p.revReason)}`:''}. This replaces the earlier copy.</p>`:''}
+    <div class="po-sigs"><div><b>${esc(p.preparedBy||'')||'&nbsp;'}</b><span>Prepared by</span></div><div><b>${PO_OWNER.name}</b><span>Approved by (${PO_OWNER.title})</span></div><div><b>&nbsp;</b><span>Conforme: Supplier (signature over printed name, date)</span></div></div>
+    <p class="po-stamp">Generated ${fmtDT(p.createdAt)}${p.editedAt?` · Last edited ${fmtDT(p.editedAt)}`:''}${p.sentAt?` · Sent ${fmtDT(p.sentAt)}`:''}${next?` · Replaced by ${esc(poNo(next))} on ${fmtDT(p.supersededAt)}`:''}</p></article>`;
+}
+function viewPO(id){
+  const p=S.pos.find(x=>x.id===id);if(!p||!canView('purchases'))return;
+  const chain=poOf(p.purchaseId).slice().reverse(),last=chain[chain.length-1],pr=poPR(p);
+  openModal({title:`Purchase Order ${esc(poNo(p))}`,wide:1,
+    body:`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">${poChip(p)}
+      ${chain.length>1?`<span class="sub">All copies:</span>${chain.map(x=>x.id===p.id?`<b>${esc(poNo(x))}</b>`:`<button type="button" class="link" data-act="po-view" data-id="${x.id}">${esc(poNo(x))}</button>`).join(' · ')}`:''}
+      ${pr?`<button type="button" class="link" data-act="view-purch" data-id="${pr.id}" style="margin-left:auto">${ic('cart')}Open the requisition</button>`:''}</div>
+      ${p.status==='Superseded'?`<div class="banner">${ic('info')}<span class="grow">This is an old copy, kept for your records. The current one is <b>${esc(poNo(last))}</b>.</span></div>`:''}
+      ${(p.sends||[]).length?`<p class="help" style="margin:0 0 10px">Sent: ${p.sends.map(x=>`${fmtDT(x.at)}${x.to?' to '+esc(x.to):''}${x.via==='manual'?' (marked as sent)':''}`).join('; ')}</p>`:''}
+      ${poDocHtml(p)}`,
+    foot:`<button type="button" class="btn ghost left" data-close>Close</button><button type="button" class="btn ghost" data-act="po-pdf" data-id="${p.id}">${ic('pdf')}Download PDF</button><button type="button" class="btn ghost" data-act="po-xlsx" data-id="${p.id}">${ic('download')}Download Excel</button>`+
+      (canPO()&&p.status==='Draft'?`<button type="button" class="btn ghost" data-act="po-edit" data-id="${p.id}">${ic('edit')}Edit</button>`:'')+
+      (canPO()&&p.status==='Sent'&&p.id===last.id?`<button type="button" class="btn ghost" data-act="po-revise" data-id="${p.id}">${ic('edit')}Revise</button>`:'')+
+      (canPO()&&p.status!=='Superseded'?`<button type="button" class="btn ok" data-act="po-mail" data-id="${p.id}">${ic('send')}${p.status==='Sent'?'Email again':'Email to supplier'}</button>`:'')});
+}
+// edit a draft, or (revise) make the next revision of a sent PO
+function poForm(id,revise){
+  const p=S.pos.find(x=>x.id===id);if(!p||!canPO())return;
+  if(revise?p.status!=='Sent':p.status!=='Draft')return toast(revise?'Only a PO that was sent can be revised.':'This PO was already sent. Use Revise to change it.',{kind:'bad'});
+  const s=poSup(p),sups=[];S.pos.slice().sort((a,b)=>(b.createdAt||'')<(a.createdAt||'')?-1:1).forEach(x=>{const n=(poSup(x).name||'').trim();if(n&&!sups.some(y=>y.name.toLowerCase()===n.toLowerCase()))sups.push(poSup(x))});
+  const line=(i={})=>`<tr class="po-ln"><td><input data-k="item" value="${esc(i.item||'')}" aria-label="Item description" maxlength="200"></td><td><input data-k="qty" type="number" min="0" step="any" value="${offNum(i.qty)||''}" aria-label="Quantity"></td><td><input data-k="unit" value="${esc(i.unit||'')}" aria-label="Unit" maxlength="40"></td><td><input data-k="price" type="number" min="0" step="any" value="${i.price===''||i.price==null?'':offNum(i.price)}" aria-label="Unit price"></td><td class="r num" data-amt></td><td><button type="button" class="icon-btn" data-rm aria-label="Remove item">${ic('trash')}</button></td></tr>`;
+  const nextRev=revise?Math.max(...poOf(p.purchaseId).map(x=>x.rev||0))+1:p.rev;
+  openModal({title:revise?`Revise ${esc(poNo(p))} → ${esc(p.base)} rev.${nextRev}`:`Edit ${esc(poNo(p))}`,wide:1,submitLabel:revise?`Save as rev.${nextRev}`:'Save',submitClass:'ok',
+    body:`${revise?`<div class="silline">${ic('info')}<span>This makes <b>${esc(p.base)} rev.${nextRev}</b>. ${esc(poNo(p))} is kept as an old copy (Superseded). Email the new one to the supplier after saving.</span></div>`:''}
+      <datalist id="po-sups">${sups.map(x=>`<option value="${esc(x.name)}"></option>`).join('')}</datalist><datalist id="po-terms">${PO_TERMS.map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>
+      ${revise?`<div class="fg">${field({id:'po-why',name:'reason',label:'Reason for the revision',type:'textarea',req:1,full:1,attrs:'style="min-height:60px" maxlength="500"',help:'Printed on the revised PO, for example: price changed, quantity reduced, different supplier.'})}</div>`:''}
+      <section class="sect"><h4>Supplier</h4><div class="fg">
+      ${field({id:'po-sn',name:'sname',label:'Supplier name',full:1,value:s.name,attrs:'list="po-sups" autocomplete="off" maxlength="150"',help:sups.length?'Pick a supplier you used before to fill in their details.':''})}
+      ${field({id:'po-sa',name:'saddr',label:'Address',full:1,value:s.address,attrs:'maxlength="250"'})}
+      ${field({id:'po-sc',name:'scontact',label:'Contact person',value:s.contact,attrs:'maxlength="120"'})}
+      ${field({id:'po-sp',name:'sphone',label:'Phone',value:s.phone,attrs:'maxlength="60"'})}
+      ${field({id:'po-se',name:'semail',label:'Email',type:'email',full:1,value:s.email,attrs:'maxlength="150"',help:'The PO is emailed here.'})}</div></section>
+      <section class="sect"><h4>Order</h4><div class="fg">
+      ${field({id:'po-d',name:'date',label:'PO date',type:'date',req:1,value:revise?today():p.date||today()})}
+      ${field({id:'po-dd',name:'delivery',label:'Delivery date',type:'date',value:p.deliveryDate})}
+      ${field({id:'po-t',name:'terms',label:'Payment terms',value:p.terms,attrs:'list="po-terms" autocomplete="off" maxlength="80"'})}
+      ${field({id:'po-dt',name:'deliverTo',label:'Deliver to',value:p.deliverTo||PO_CO.addr,attrs:'maxlength="250"'})}</div></section>
+      <section class="sect"><h4>Items</h4><div class="tw" style="margin:0"><table class="tbl po-edit" style="min-width:720px"><thead><tr><th>Description</th><th style="width:90px">Qty</th><th style="width:100px">Unit</th><th style="width:120px">Unit price (₱)</th><th class="r" style="width:120px">Amount</th><th style="width:44px"><span class="sr">Remove</span></th></tr></thead>
+      <tbody id="po-lines">${(p.items||[]).filter(i=>i.item).map(line).join('')||line()}</tbody><tfoot><tr class="tk-total"><td colspan="4"><b>TOTAL</b></td><td class="r num"><b id="po-tot"></b></td><td></td></tr></tfoot></table></div>
+      <button type="button" class="btn sm ghost" id="po-add" style="margin-top:8px">${ic('plus')}Add item</button></section>
+      <div class="fg">${field({id:'po-n',name:'notes',label:'Notes for the supplier (optional)',type:'textarea',full:1,value:p.notes,attrs:'style="min-height:60px" maxlength="1000"'})}</div>`,
+    onOpen:f=>{
+      const box=f.querySelector('#po-lines'),sum=()=>{let t=0;box.querySelectorAll('.po-ln').forEach(tr=>{const a=r2((+tr.querySelector('[data-k=qty]').value||0)*(+tr.querySelector('[data-k=price]').value||0));t+=a;tr.querySelector('[data-amt]').textContent=poMoney(a)});f.querySelector('#po-tot').textContent=peso(r2(t))};
+      box.addEventListener('input',sum);box.addEventListener('click',ev=>{const b=ev.target.closest('[data-rm]');if(!b)return;b.closest('tr').remove();if(!box.children.length)box.insertAdjacentHTML('beforeend',line());sum()});
+      f.querySelector('#po-add').addEventListener('click',()=>{box.insertAdjacentHTML('beforeend',line());box.lastElementChild.querySelector('input').focus()});
+      f.sname.addEventListener('change',()=>{const m=sups.find(x=>x.name.toLowerCase()===f.sname.value.trim().toLowerCase());if(!m)return;[['saddr','address'],['scontact','contact'],['sphone','phone'],['semail','email']].forEach(([n,k])=>{if(!f[n].value.trim()&&m[k])f[n].value=m[k]})});
+      sum()},
+    onSubmit:async(fd,f)=>{
+      const g=k=>String(fd.get(k)||'').trim(),items=[];
+      for(const tr of f.querySelectorAll('.po-ln')){const v=k=>tr.querySelector(`[data-k=${k}]`).value.trim(),item=v('item').replace(/\s+/g,' ');
+        if(!item&&!v('qty')&&!v('price'))continue;
+        if(!item){setErr(tr.querySelector('[data-k=item]'),'Type the item, or remove the row.');return false}
+        if(!(+v('qty')>0)){setErr(tr.querySelector('[data-k=qty]'),`Type the quantity of ${item}.`);return false}
+        if(v('price')!==''&&!(+v('price')>=0)){setErr(tr.querySelector('[data-k=price]'),`Check the unit price of ${item}.`);return false}
+        items.push({item,qty:String(+v('qty')),unit:v('unit'),price:v('price')===''?'':String(r2(+v('price')))})}
+      if(!items.length){setErr(f.querySelector('#po-lines [data-k=item]'),'Add at least one item.');return false}
+      const fields={supplier:{name:g('sname'),address:g('saddr'),contact:g('scontact'),phone:g('sphone'),email:g('semail')},date:g('date'),deliveryDate:g('delivery'),terms:g('terms'),deliverTo:g('deliverTo'),notes:g('notes'),
+        items,total:poTotal({items}),preparedBy:ME.name||ME.email||'',preparedById:MEID,editedAt:new Date().toISOString()};
+      const now=S.pos.find(x=>x.id===id);
+      if(!revise){if(!now||now.status!=='Draft'){toast('This PO was already sent. Use Revise to change it.',{kind:'bad'});return}
+        await save('pos',{...clone(now),...fields});return void toast(`${poNo(now)} saved.`)}
+      if(!now||now.status!=='Sent'){toast('This PO was already revised.',{kind:'bad'});return}
+      const n=Math.max(...poOf(now.purchaseId).map(x=>x.rev||0))+1,nid=`po-${now.purchaseId}-r${n}`,at=new Date().toISOString();
+      if(S.pos.some(x=>x.id===nid)){toast('Someone else just revised this PO. Open it again.',{kind:'bad'});return}
+      await save('pos',{...fields,id:nid,base:now.base,rev:n,purchaseId:now.purchaseId,status:'Draft',requestor:now.requestor||'',prDate:now.prDate||'',createdAt:at,createdBy:MEID,revisedFrom:now.id,revReason:g('reason')});
+      await save('pos',{...clone(now),status:'Superseded',supersededBy:nid,supersededAt:at});
+      toast(`${now.base} rev.${n} made. ${poNo(now)} is kept as an old copy.`);
+      setTimeout(()=>whenReady('pos',nid,()=>viewPO(nid)),0);
+    }});
+}
+async function poMake(pid){
+  const r=S.purchases.find(x=>x.id===pid);if(!r||r.status!=='Approved'||!canPO())return;
+  if(poCur(pid))return viewPO(poCur(pid).id);
+  if(!window.HRIS_SB)return toast('Purchase orders are made in the online HRIS.',{kind:'bad'});
+  const{data,error}=await window.HRIS_SB.rpc('hris_po_make',{pid});
+  if(error||!data)return toast('The purchase order could not be made. Check your connection and try again.',{kind:'bad'});
+  toast(`Purchase order ${data} made.`);whenReady('pos','po-'+pid,()=>viewPO('po-'+pid));
+}
+async function poDownloads(){const dl=window.claude&&typeof window.claude.use==='function'?await window.claude.use('downloads').catch(()=>null):null;if(!dl)toast('Downloads are not available in this view.',{kind:'bad'});return dl}
+async function poPdfSave(id){
+  const p=S.pos.find(x=>x.id===id);if(!p)return;const dl=await poDownloads();if(!dl)return;
+  try{const name=poFile(p,'pdf');await dl.save({filename:name,data:new Blob([await poPdf(p)],{type:'application/pdf'})});toast(`Saved “${name}”.`)}
+  catch(err){if(err&&err.code==='declined')toast('Download cancelled.');else toast('The PDF could not be made. Check your connection and try again.',{kind:'bad'})}
+}
+// the PO as a PDF (US Letter) with the Golden Bear letterhead; long item lists continue on the next pages
+async function poPdf(p){
+  const L=await loadPdfLib();
+  const jpg=await fetch('regularization-letterhead.jpg').then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()});
+  const doc=await L.PDFDocument.create();doc.setTitle(`Purchase Order ${poNo(p)}`);doc.setAuthor(PO_CO.name);
+  const W=612,H=792,M=40,CW=W-2*M,R=await doc.embedFont(L.StandardFonts.Helvetica),B=await doc.embedFont(L.StandardFonts.HelveticaBold),img=await doc.embedJpg(jpg);
+  const ink=L.rgb(0,0,0),grey=L.rgb(.35,.35,.35),navy=L.rgb(0,.125,.376),white=L.rgb(1,1,1),edge=L.rgb(.55,.55,.55),zebra=L.rgb(.96,.96,.97),peach=L.rgb(.984,.831,.706);
+  let pg,y;const pages=[];
+  const wd=(s,b,z=9)=>(b?B:R).widthOfTextAtSize(pdfSafe(s),z);
+  const txt=(s,x,yy,o={})=>{s=pdfSafe(s==null?'':s);if(!s)return;const z=o.size||9,f=o.bold?B:R,w=f.widthOfTextAtSize(s,z);pg.drawText(s,{x:o.align==='right'?x-w:o.align==='center'?x-w/2:x,y:H-yy,size:z,font:f,color:o.color||ink})};
+  const wrap=(s,w,b,z=9)=>{const out=[];String(s==null?'':s).split(/\n/).forEach(par=>{let cur='';pdfSafe(par).split(/\s+/).filter(Boolean).forEach(word=>{
+      while(wd(word,b,z)>w){let k=word.length;while(k>1&&wd(word.slice(0,k),b,z)>w)k--;if(cur){out.push(cur);cur=''}out.push(word.slice(0,k));word=word.slice(k)}
+      const t=cur?cur+' '+word:word;if(cur&&wd(t,b,z)>w){out.push(cur);cur=word}else cur=t});out.push(cur)});return out.length?out:['']};
+  const rect=(x,top,w,h,o={})=>pg.drawRectangle({x,y:H-top-h,width:w,height:h,...(o.fill?{color:o.fill}:{}),...(o.border?{borderColor:o.border,borderWidth:o.bw||.6}:{})});
+  const vline=(x,t,b)=>pg.drawLine({start:{x,y:H-t},end:{x,y:H-b},thickness:.6,color:edge});
+  const newPage=()=>{pg=doc.addPage([W,H]);pages.push(pg);y=M};
+  newPage();
+  const iw=320,ih=iw*img.height/img.width;pg.drawImage(img,{x:(W-iw)/2,y:H-26-ih,width:iw,height:ih});y=26+ih+22;
+  txt('PURCHASE ORDER',W/2,y,{bold:1,size:18,align:'center',color:navy});y+=16;txt(poNo(p),W/2,y,{bold:1,size:11,align:'center'});y+=14;
+  // supplier and order details, side by side
+  const s=poSup(p),lw=CW*0.55,rw=CW-lw-10,rx=M+lw+10;
+  const rowsL=[['Name',s.name],['Address',s.address],['Contact',s.contact],['Phone',s.phone],['Email',s.email]];
+  const rowsR=[['PO No.',poNo(p)],['PO date',p.date?longD(p.date):''],['Delivery date',p.deliveryDate?longD(p.deliveryDate):''],['Payment terms',p.terms],['Deliver to',p.deliverTo],['Requisition',poReq(p)]];
+  const lay=(rows,w)=>rows.map(([l,v])=>({l,lines:wrap(v||'-',w-74-8)}));
+  const LL=lay(rowsL,lw),RR=lay(rowsR,rw),hh=rows=>20+rows.reduce((t,r)=>t+r.lines.length*11+3,0)+4,bh=Math.max(hh(LL),hh(RR));
+  const box=(x,w,title,rows)=>{rect(x,y,w,bh,{border:edge});rect(x,y,w,16,{fill:navy});txt(title,x+6,y+11.5,{bold:1,size:8.5,color:white});
+    let yy=y+20;rows.forEach(r=>{txt(r.l,x+6,yy+8,{size:8,color:grey});r.lines.forEach((t,i)=>txt(t,x+74,yy+8+i*11,{bold:r.l==='Name'||r.l==='PO No.'}));yy+=r.lines.length*11+3})};
+  box(M,lw,'SUPPLIER',LL);box(rx,rw,'ORDER DETAILS',RR);y+=bh+14;
+  // items
+  const C=[24,0,46,50,74,84];C[1]=CW-C.reduce((a,b)=>a+b,0);const X=[M];C.forEach((w,i)=>X.push(X[i]+w));
+  const head=()=>{rect(M,y,CW,18,{fill:navy});[['No.',0,'center'],['Description',1],['Qty',2,'right'],['Unit',3],['Unit Price',4,'right'],['Amount',5,'right']].forEach(([t,i,a])=>txt(t,a==='right'?X[i+1]-5:a==='center'?X[i]+C[i]/2:X[i]+5,y+12.5,{bold:1,size:8.5,color:white,align:a}));y+=18};
+  head();
+  const items=(p.items||[]).filter(i=>i.item);
+  items.forEach((it,n)=>{const ls=wrap(it.item,C[1]-10),uls=wrap(it.unit||'',C[3]-10),h=Math.max(ls.length,uls.length)*11+7;
+    if(y+h>H-60){newPage();head()}
+    if(n%2)rect(M,y,CW,h,{fill:zebra});rect(M,y,CW,h,{border:edge});for(let i=1;i<C.length;i++)vline(X[i],y,y+h);
+    txt(String(n+1),X[0]+C[0]/2,y+11,{align:'center'});ls.forEach((t,i)=>txt(t,X[1]+5,y+11+i*11));txt(String(it.qty||''),X[3]-5,y+11,{align:'right'});
+    uls.forEach((t,i)=>txt(t,X[3]+5,y+11+i*11));txt(it.price===''||it.price==null?'-':poMoney(offNum(it.price)),X[5]-5,y+11,{align:'right'});txt(poMoney(poAmt(it)),X[6]-5,y+11,{align:'right'});y+=h});
+  if(!items.length){rect(M,y,CW,18,{border:edge});txt('No items.',X[1]+5,y+12);y+=18}
+  if(y+20>H-60)newPage();
+  rect(M,y,CW,20,{fill:peach,border:edge});txt('TOTAL AMOUNT (PHP)',X[5]-8,y+13.5,{bold:1,size:9.5,align:'right'});txt(poMoney(poTotal(p)),X[6]-5,y+13.5,{bold:1,size:10,align:'right'});y+=34;
+  // notes, revision, signatures
+  const para=(label,t)=>{const ls=wrap(t,CW-wd(label,1)-4);if(y+ls.length*12+10>H-60)newPage();txt(label,M,y,{bold:1});ls.forEach((x,i)=>txt(x,M+wd(label,1)+4,y+i*12));y+=ls.length*12+6};
+  if(p.notes)para('Notes:',p.notes);
+  if(p.rev)para(`Revision ${p.rev}:`,`${fmtDT(p.createdAt)}${p.revReason?'. '+p.revReason:''}. This replaces the earlier copy of ${p.base}.`);
+  if(y+80>H-60)newPage();y+=40;
+  const sw=(CW-40)/3;[[p.preparedBy||'','Prepared by'],[PO_OWNER.name,`Approved by (${PO_OWNER.title})`],['','Conforme: Supplier']].forEach(([n,l],i)=>{const x=M+i*(sw+20);
+    if(n)txt(n,x+sw/2,y-4,{bold:1,align:'center'});pg.drawLine({start:{x,y:H-y},end:{x:x+sw,y:H-y},thickness:.7,color:ink});txt(l,x+sw/2,y+11,{size:8,align:'center',color:grey});if(i===2)txt('Signature over printed name / date',x+sw/2,y+21,{size:7.5,align:'center',color:grey})});
+  // footer and time stamp on every page; a big mark on an old copy
+  const printed=fmtDT(new Date().toISOString());
+  pages.forEach((q,i)=>{pg=q;
+    if(p.status==='Superseded')q.drawText('SUPERSEDED',{x:130,y:260,size:72,font:B,color:L.rgb(.8,.15,.15),opacity:.16,rotate:L.degrees(35)});
+    pg.drawLine({start:{x:M,y:34},end:{x:W-M,y:34},thickness:.5,color:edge});
+    txt(`${poNo(p)} · Generated ${fmtDT(p.createdAt)}${p.editedAt?` · Edited ${fmtDT(p.editedAt)}`:''}`,M,H-24,{size:7.5,color:grey});
+    txt(`Printed ${printed} · Page ${i+1} of ${pages.length}`,W-M,H-24,{size:7.5,color:grey,align:'right'})});
+  return doc.save();
+}
+// the PO in Excel, in the GBMA export look (xlTemplate), with the company name on top
+async function poXlsx(id){
+  const p=S.pos.find(x=>x.id===id);if(!p)return;const dl=await poDownloads();if(!dl)return;
+  let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
+  const s=poSup(p),items=(p.items||[]).filter(i=>i.item),next=p.supersededBy&&S.pos.find(x=>x.id===p.supersededBy);
+  const COLS=['NO.','ITEM DESCRIPTION','QTY','UNIT','UNIT PRICE','AMOUNT'];
+  const top=[[PO_CO.name.toUpperCase()],[`${PO_CO.addr}  ·  Tel. No.: ${PO_CO.tel}  ·  Email: ${PO_CO.email}`],[]];
+  const info=xlInfo('PURCHASE ORDER',[['PO NO.:',poNo(p)],['PO DATE:',p.date?longD(p.date):''],['STATUS:',p.status==='Superseded'?`Superseded${next?' by '+poNo(next):''} (old copy)`:p.status==='Sent'?`Sent ${fmtDT(p.sentAt)}`:'Draft (not sent yet)'],
+    ['SUPPLIER:',s.name],['ADDRESS:',s.address],['CONTACT PERSON:',s.contact],['PHONE:',s.phone],['EMAIL:',s.email],['DELIVERY DATE:',p.deliveryDate?longD(p.deliveryDate):''],['PAYMENT TERMS:',p.terms],['DELIVER TO:',p.deliverTo],
+    ['REQUISITION:',poReq(p)],['GENERATED:',fmtDT(p.createdAt)],['LAST EDITED:',p.editedAt?fmtDT(p.editedAt):''],['REVISION:',p.rev?`rev.${p.rev}${p.revReason?' – '+p.revReason:''}`:'']]);
+  const body=items.map((i,n)=>[n+1,i.item,offNum(i.qty)||i.qty||'',i.unit||'',i.price===''||i.price==null?'':offNum(i.price),poAmt(i)]);
+  const after=[[],...(p.notes?[['NOTES:',p.notes]]:[]),[],[],['PREPARED BY','','APPROVED BY','','CONFORME (SUPPLIER)'],[p.preparedBy||'','',PO_OWNER.name,'',''],['','',PO_OWNER.title,'','Signature over printed name / date']];
+  const aoa=top.concat(info,[[`PURCHASE ORDER  ·  ${poNo(p)}`],COLS],body,[['TOTAL','','','','',poTotal(p)]],after);
+  const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[22,46,10,12,16,18].map(w=>({wch:w}));
+  const first=top.length+info.length+2,tot=first+body.length;
+  for(let r=first;r<=tot;r++)[4,5].forEach(c=>{const x=ws[X.utils.encode_cell({r,c})];if(x&&x.t==='n')x.z='#,##0.00'});
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Purchase Order');
+  // after the template: company name centered on top, the signature part without table borders
+  const st=(r,c,s)=>{const k=X.utils.encode_cell({r,c});if(!ws[k])ws[k]={t:'s',v:''};ws[k].s=s};
+  st(0,0,{font:{name:'Calibri',bold:true,sz:16,color:{rgb:'002060'}},alignment:{horizontal:'center'}});st(1,0,{font:{name:'Calibri',sz:10},alignment:{horizontal:'center'}});
+  ws['!merges']=(ws['!merges']||[]).concat([{s:{r:0,c:0},e:{r:0,c:5}},{s:{r:1,c:0},e:{r:1,c:5}}]);
+  for(let r=tot+1;r<aoa.length;r++)for(let c=0;c<6;c++){const v=(aoa[r]||[])[c];st(r,c,{font:{name:'Calibri',sz:11,bold:r===aoa.length-2||/:$|^[A-Z ()]+$/.test(String(v||''))&&!!v},alignment:{vertical:'top',wrapText:c===1}})}
+  if(p.notes)ws['!merges'].push({s:{r:tot+2,c:1},e:{r:tot+2,c:5}});
+  wb.Props={Title:`Purchase Order ${poNo(p)}`,Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
+  const name=poFile(p,'xlsx');
+  try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Saved “${name}”.`)}
+  catch(err){if(err&&err.code==='declined')toast('Download cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'})}
+}
+// email the PO: Gmail opens with the message ready and the PDF is downloaded to attach; the PO is then marked Sent
+function poMail(id){
+  const p=S.pos.find(x=>x.id===id);if(!p||p.status==='Superseded'||!canPO())return;
+  const s=poSup(p),items=(p.items||[]).filter(i=>i.item);
+  if(!s.name||!items.length)return toast('Fill in the supplier and the items first: click Edit.',{kind:'bad'});
+  const prev=p.revisedFrom&&S.pos.find(x=>x.id===p.revisedFrom);
+  const msg=`Good day${s.contact?' '+s.contact:''},\n\nPlease see attached our Purchase Order ${poNo(p)} dated ${longD(p.date)}.`+
+    (p.rev?`\nThis is revision ${p.rev} of ${p.base}${prev?` and replaces ${poNo(prev)}`:''}${p.revReason?` (${p.revReason})`:''}.`:'')+
+    `\n\n${items.length<=15?items.map(i=>`- ${[i.qty,i.unit].filter(Boolean).join(' ')} ${i.item}${i.price!==''&&i.price!=null?` @ ${poMoney(offNum(i.price))} = ${poMoney(poAmt(i))}`:''}`).join('\n')+'\n':''}Total: PHP ${poMoney(poTotal(p))}`+
+    (p.deliveryDate?`\nDelivery date: ${longD(p.deliveryDate)}`:'')+(p.deliverTo?`\nDeliver to: ${p.deliverTo}`:'')+(p.terms?`\nPayment terms: ${p.terms}`:'')+
+    `\n\nKindly confirm that you received this purchase order and the delivery date.\n\nThank you,\n${ME.name||''}\n${PO_CO.name}\nTel. No.: ${PO_CO.tel}`;
+  openModal({title:`Email ${esc(poNo(p))} to the supplier`,wide:1,
+    body:`<p class="help" style="margin:0 0 12px">Gmail opens with the message ready, and the PDF of the purchase order is downloaded. <b>Attach the PDF in Gmail, then click Send.</b> The PO is then marked as Sent; after that, changes are made with <b>Revise</b>.</p>
+      <div class="fg">${field({id:'pm-to',name:'to',label:'Supplier email',type:'email',full:1,value:s.email,attrs:'maxlength="150"'})}
+      ${field({id:'pm-su',name:'subject',label:'Subject',full:1,req:1,value:`Purchase Order ${poNo(p)} - ${PO_CO.name}`})}
+      ${field({id:'pm-b',name:'body',label:'Message',type:'textarea',full:1,req:1,value:msg,attrs:'style="min-height:240px"'})}</div>`,
+    foot:`<button type="button" class="btn ghost left" data-close>Cancel</button>${p.status==='Draft'?`<button type="submit" class="btn ghost" value="mark" title="For a PO given to the supplier another way">Mark as sent only</button>`:''}<button type="submit" class="btn ok" value="mail">${ic('send')}Download PDF and open Gmail</button>`,
+    onSubmit:async(fd,f,sub)=>{
+      const mail=!(sub&&sub.value==='mark'),to=String(fd.get('to')||'').trim();
+      if(mail&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)){setErr(f.to,'Type the supplier’s email address.');return false}
+      const win=mail?window.open('','_blank'):null;
+      if(mail){const dl=await poDownloads();if(!dl){win&&win.close();return false}
+        try{await dl.save({filename:poFile(p,'pdf'),data:new Blob([await poPdf(p)],{type:'application/pdf'})})}
+        catch(err){win&&win.close();toast(err&&err.code==='declined'?'Download cancelled.':'The PDF could not be made. Check your connection and try again.',{kind:'bad'});return false}
+        if(win)win.location.href=`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(String(fd.get('subject')))}&body=${encodeURIComponent(String(fd.get('body')))}`}
+      const now=S.pos.find(x=>x.id===id);if(!now||now.status==='Superseded')return;
+      const at=new Date().toISOString(),o={...clone(now),status:'Sent',sentAt:now.sentAt||at,sends:[...(now.sends||[]),{at,to,by:MEID,byName:ME.name||ME.email||'',via:mail?'gmail':'manual'}]};
+      if(to&&!poSup(o).email&&now.status==='Draft')o.supplier={...poSup(o),email:to};
+      await save('pos',o);
+      toast(mail?`Saved “${poFile(p,'pdf')}”. Attach it in the Gmail tab, then click Send.`:`${poNo(p)} marked as sent.`);
+    }});
 }
 
 /* ---- Dashboard ---- */
@@ -5984,6 +6274,7 @@ const ACT={
   'off-xlsx':(el,id,k)=>offXlsx(k),'stk-xlsx':()=>stkXlsx(),'stk-add':()=>stkAddForm(),'stk-cancel':(el,id)=>stkCancel(id),
   'view-trip':(el,id)=>viewOffice('trips',id),
   'view-purch':(el,id)=>viewOffice('purchases',id),
+  'po-view':(el,id)=>viewPO(id),'po-edit':(el,id)=>poForm(id),'po-revise':(el,id)=>poForm(id,true),'po-mail':(el,id)=>poMail(id),'po-make':(el,id)=>poMake(id),'po-pdf':(el,id)=>poPdfSave(id),'po-xlsx':(el,id)=>poXlsx(id),
   'view-wdr':(el,id)=>viewOffice('withdrawals',id),
   'wd-release':(el,id)=>releaseWd(id),
   'view-ot':(el,id)=>viewOvertime(id),
