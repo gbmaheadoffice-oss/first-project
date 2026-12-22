@@ -4715,7 +4715,7 @@ function impPick(v,list){
   return list.find(x=>impKey(x)===k)||(k.length>=3&&list.find(x=>impKey(x).startsWith(k)))||(k.length>=4&&list.find(x=>impKey(x).includes(k)))||null;
 }
 /* Short names GBMA uses for a client, besides its full name and site code */
-const IMP_CLIENT={NERE:'Newly Ever Rise Electronics',NEWLYEVERISE:'Newly Ever Rise Electronics',PPCORP:'Paintplas Corporation',MOTOBREW:'Motobrew Foods Inc.',MOTOBREWFOODS:'Motobrew Foods Inc.',MOTOBREWFOODSINC:'Motobrew Foods Inc.',WALLEYARD1:'WALL-E Cebu Trading OPC: Yard 1',WALLENANOO:'WALL-E Cebu Trading OPC: Nanoo',SMTCCARMONA:'Semper Meridiem True Commodities OPC: Carmona',SMTCPACOMANILA:'Semper Meridiem True Commodities OPC: Paco Manila',SMTCPACO:'Semper Meridiem True Commodities OPC: Paco Manila'};
+const IMP_CLIENT={NERE:'Newly Ever Rise Electronics',NEWLYEVERISE:'Newly Ever Rise Electronics',PPCORP:'Paintplas Corporation',MOTOBREW:'Motobrew Foods Inc.',MOTOBREWFOODS:'Motobrew Foods Inc.',MOTOBREWFOODSINC:'Motobrew Foods Inc.',WALLEYARD1:'WALL-E Cebu Trading OPC: Yard 1',WALLENANOO:'WALL-E Cebu Trading OPC: Nanoo',SMTCCARMONA:'Semper Meridiem True Commodities OPC: Carmona',SMTCPACOMANILA:'Semper Meridiem True Commodities OPC: Paco Manila',SMTCPACO:'Semper Meridiem True Commodities OPC: Paco Manila',WALLEGENSAN:'Gensan True Commodities',WALLEGEN:'Gensan True Commodities',GENSAN:'Gensan True Commodities'};
 function impClient(v){
   const k=impKey(v);if(!k)return'';if(IMP_CLIENT[k])return IMP_CLIENT[k];
   return CLIENTS.find(c=>impKey(c)===k||impKey(siteCode(c))===k)||(k.length>=4&&CLIENTS.find(c=>impKey(c).startsWith(k)))||null;
