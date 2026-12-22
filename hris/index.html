@@ -379,8 +379,8 @@ svg.i.sm{width:14px;height:14px}
 .po-doc .po-no{margin:2px 0 14px;text-align:center;font-weight:700}
 .po-two{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-bottom:12px;align-items:start}
 .po-kv{width:100%;border-collapse:collapse;border:1px solid #999}
-.po-kv caption{text-align:left;background:#002060;color:#fff;font-weight:700;padding:3px 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
-.po-kv th{text-align:left;font-weight:400;color:#555;padding:3px 8px;width:105px;vertical-align:top;white-space:nowrap}
+.po-kv caption{text-align:left;background:#002060;color:#fff;font-weight:700;padding:3px 8px;font-size:12px;letter-spacing:.06em}
+.po-kv th{text-align:left;font-weight:400;color:#555;padding:3px 8px;width:120px;font-size:12px;vertical-align:top;white-space:nowrap}
 .po-kv td{padding:3px 8px;overflow-wrap:anywhere;white-space:pre-wrap}
 .po-items{width:100%;min-width:560px;border-collapse:collapse;margin:0 0 12px}
 .po-items th{background:#002060;color:#fff;padding:5px 6px;font-size:12px;text-align:left;border:1px solid #002060}
@@ -1481,15 +1481,15 @@ function poDocHtml(p){
   return`<article class="po-doc">${p.status==='Superseded'?'<div class="po-wm" aria-hidden="true">SUPERSEDED</div>':''}
     <img class="lh" src="regularization-letterhead.jpg" alt="Golden Bear Manpower Agency, 1088 Gov. Drive Bancal, Carmona Cavite">
     <h3>PURCHASE ORDER</h3><p class="po-no">${esc(poNo(p))}</p>
-    <div class="po-two"><table class="po-kv"><caption>Supplier</caption>${kv('Name',s.name)}${kv('Address',s.address)}${kv('Contact person',s.contact)}${kv('Phone',s.phone)}${kv('Email',s.email)}</table>
-    <table class="po-kv"><caption>Order details</caption>${kv('PO date',p.date?longD(p.date):'')}${kv('Delivery date',p.deliveryDate?longD(p.deliveryDate):'')}${kv('Payment terms',p.terms)}${kv('Deliver to',p.deliverTo)}${kv('Requisition',poReq(p))}</table></div>
-    <div class="tw" style="margin:0"><table class="po-items"><thead><tr><th style="width:34px">No.</th><th>Description</th><th class="r">Qty</th><th>Unit</th><th class="r">Unit Price</th><th class="r">Amount</th></tr></thead>
-    <tbody>${items.length?items.map((i,n)=>`<tr><td>${n+1}</td><td style="overflow-wrap:anywhere">${esc(i.item)}</td><td class="r">${esc(i.qty||'')}</td><td>${esc(i.unit||'')}</td><td class="r">${i.price===''||i.price==null?'—':poMoney(offNum(i.price))}</td><td class="r">${poMoney(poAmt(i))}</td></tr>`).join(''):'<tr><td colspan="6">No items.</td></tr>'}</tbody>
+    <div class="po-two"><table class="po-kv"><caption>SUPPLIER</caption>${kv('NAME',s.name)}${kv('ADDRESS',s.address)}${kv('CONTACT PERSON',s.contact)}${kv('PHONE',s.phone)}${kv('EMAIL',s.email)}</table>
+    <table class="po-kv"><caption>ORDER DETAILS</caption>${kv('PO NO.',poNo(p))}${kv('PO DATE',p.date?longD(p.date):'')}${kv('DELIVERY DATE',p.deliveryDate?longD(p.deliveryDate):'')}${kv('PAYMENT TERMS',p.terms)}${kv('DELIVER TO',p.deliverTo)}${kv('REQUISITION',poReq(p))}</table></div>
+    <div class="tw" style="margin:0"><table class="po-items"><thead><tr><th style="width:40px">NO.</th><th>DESCRIPTION</th><th class="r">QTY</th><th>UNIT</th><th class="r">UNIT PRICE</th><th class="r">AMOUNT</th></tr></thead>
+    <tbody>${items.length?items.map((i,n)=>`<tr><td>${n+1}</td><td style="overflow-wrap:anywhere">${esc(i.item)}</td><td class="r">${esc(i.qty||'')}</td><td>${esc(i.unit||'')}</td><td class="r">${i.price===''||i.price==null?'—':poMoney(offNum(i.price))}</td><td class="r">${poMoney(poAmt(i))}</td></tr>`).join(''):'<tr><td colspan="6">NO ITEMS.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="5" class="r">TOTAL AMOUNT (PHP)</td><td class="r">${poMoney(poTotal(p))}</td></tr></tfoot></table></div>
-    ${p.notes?`<p class="po-note"><b>Notes:</b> ${esc(p.notes)}</p>`:''}
-    ${p.rev?`<p class="po-note"><b>Revision ${p.rev}</b> of ${esc(p.base)}, ${fmtDT(p.createdAt)}${p.revReason?`: ${esc(p.revReason)}`:''}. This replaces the earlier copy.</p>`:''}
-    <div class="po-sigs"><div><b>${esc(poWho(p))||'&nbsp;'}</b><span>Prepared by</span></div><div><b>${PO_OWNER.name}</b><span>Approved by (${PO_OWNER.title})</span></div><div><b>&nbsp;</b><span>Conforme: Supplier (signature over printed name, date)</span></div></div>
-    <p class="po-stamp">Generated ${fmtDT(p.createdAt)}${p.editedAt?` · Last edited ${fmtDT(p.editedAt)}`:''}${p.sentAt?` · Sent ${fmtDT(p.sentAt)}`:''}${next?` · Replaced by ${esc(poNo(next))} on ${fmtDT(p.supersededAt)}`:''}</p></article>`;
+    ${p.notes?`<p class="po-note"><b>NOTES:</b> ${esc(p.notes)}</p>`:''}
+    ${p.rev?`<p class="po-note"><b>REVISION ${p.rev}:</b> ${fmtDT(p.createdAt)}${p.revReason?`. ${esc(p.revReason)}`:''}. This replaces the earlier copy of ${esc(p.base)}.</p>`:''}
+    <div class="po-sigs"><div><b>${esc(poWho(p))||'&nbsp;'}</b><span>PREPARED BY</span></div><div><b>${PO_OWNER.name}</b><span>APPROVED BY (${PO_OWNER.title.toUpperCase()})</span></div><div><b>&nbsp;</b><span>CONFORME: SUPPLIER<br>SIGNATURE OVER PRINTED NAME / DATE</span></div></div>
+    <p class="po-stamp">GENERATED ${fmtDT(p.createdAt)}${p.editedAt?` · EDITED ${fmtDT(p.editedAt)}`:''}${p.sentAt?` · SENT ${fmtDT(p.sentAt)}`:''}${next?` · REPLACED BY ${esc(poNo(next))} ON ${fmtDT(p.supersededAt)}`:''}</p></article>`;
 }
 function viewPO(id){
   const p=S.pos.find(x=>x.id===id);if(!p||!canView('purchases'))return;
@@ -1596,16 +1596,16 @@ async function poPdf(p){
   txt('PURCHASE ORDER',W/2,y,{bold:1,size:18,align:'center',color:navy});y+=16;txt(poNo(p),W/2,y,{bold:1,size:11,align:'center'});y+=14;
   // supplier and order details, side by side
   const s=poSup(p),lw=CW*0.55,rw=CW-lw-10,rx=M+lw+10;
-  const rowsL=[['Name',s.name],['Address',s.address],['Contact',s.contact],['Phone',s.phone],['Email',s.email]];
-  const rowsR=[['PO No.',poNo(p)],['PO date',p.date?longD(p.date):''],['Delivery date',p.deliveryDate?longD(p.deliveryDate):''],['Payment terms',p.terms],['Deliver to',p.deliverTo],['Requisition',poReq(p)]];
-  const lay=(rows,w)=>rows.map(([l,v])=>({l,lines:wrap(v||'-',w-74-8)}));
+  const rowsL=[['NAME',s.name],['ADDRESS',s.address],['CONTACT PERSON',s.contact],['PHONE',s.phone],['EMAIL',s.email]];
+  const rowsR=[['PO NO.',poNo(p)],['PO DATE',p.date?longD(p.date):''],['DELIVERY DATE',p.deliveryDate?longD(p.deliveryDate):''],['PAYMENT TERMS',p.terms],['DELIVER TO',p.deliverTo],['REQUISITION',poReq(p)]];
+  const LBW=84,lay=(rows,w)=>rows.map(([l,v])=>({l,lines:wrap(v||'-',w-LBW-8)}));
   const LL=lay(rowsL,lw),RR=lay(rowsR,rw),hh=rows=>20+rows.reduce((t,r)=>t+r.lines.length*11+3,0)+4,bh=Math.max(hh(LL),hh(RR));
   const box=(x,w,title,rows)=>{rect(x,y,w,bh,{border:edge});rect(x,y,w,16,{fill:navy});txt(title,x+6,y+11.5,{bold:1,size:8.5,color:white});
-    let yy=y+20;rows.forEach(r=>{txt(r.l,x+6,yy+8,{size:8,color:grey});r.lines.forEach((t,i)=>txt(t,x+74,yy+8+i*11,{bold:r.l==='Name'||r.l==='PO No.'}));yy+=r.lines.length*11+3})};
+    let yy=y+20;rows.forEach(r=>{txt(r.l,x+6,yy+8,{size:7.5,color:grey});r.lines.forEach((t,i)=>txt(t,x+LBW,yy+8+i*11,{bold:r.l==='NAME'||r.l==='PO NO.'}));yy+=r.lines.length*11+3})};
   box(M,lw,'SUPPLIER',LL);box(rx,rw,'ORDER DETAILS',RR);y+=bh+14;
   // items
   const C=[24,0,46,50,74,84];C[1]=CW-C.reduce((a,b)=>a+b,0);const X=[M];C.forEach((w,i)=>X.push(X[i]+w));
-  const head=()=>{rect(M,y,CW,18,{fill:navy});[['No.',0,'center'],['Description',1],['Qty',2,'right'],['Unit',3],['Unit Price',4,'right'],['Amount',5,'right']].forEach(([t,i,a])=>txt(t,a==='right'?X[i+1]-5:a==='center'?X[i]+C[i]/2:X[i]+5,y+12.5,{bold:1,size:8.5,color:white,align:a}));y+=18};
+  const head=()=>{rect(M,y,CW,18,{fill:navy});[['NO.',0,'center'],['DESCRIPTION',1],['QTY',2,'right'],['UNIT',3],['UNIT PRICE',4,'right'],['AMOUNT',5,'right']].forEach(([t,i,a])=>txt(t,a==='right'?X[i+1]-5:a==='center'?X[i]+C[i]/2:X[i]+5,y+12.5,{bold:1,size:8.5,color:white,align:a}));y+=18};
   head();
   const items=(p.items||[]).filter(i=>i.item);
   items.forEach((it,n)=>{const ls=wrap(it.item,C[1]-10),uls=wrap(it.unit||'',C[3]-10),h=Math.max(ls.length,uls.length)*11+7;
@@ -1613,35 +1613,35 @@ async function poPdf(p){
     if(n%2)rect(M,y,CW,h,{fill:zebra});rect(M,y,CW,h,{border:edge});for(let i=1;i<C.length;i++)vline(X[i],y,y+h);
     txt(String(n+1),X[0]+C[0]/2,y+11,{align:'center'});ls.forEach((t,i)=>txt(t,X[1]+5,y+11+i*11));txt(String(it.qty||''),X[3]-5,y+11,{align:'right'});
     uls.forEach((t,i)=>txt(t,X[3]+5,y+11+i*11));txt(it.price===''||it.price==null?'-':poMoney(offNum(it.price)),X[5]-5,y+11,{align:'right'});txt(poMoney(poAmt(it)),X[6]-5,y+11,{align:'right'});y+=h});
-  if(!items.length){rect(M,y,CW,18,{border:edge});txt('No items.',X[1]+5,y+12);y+=18}
+  if(!items.length){rect(M,y,CW,18,{border:edge});txt('NO ITEMS.',X[1]+5,y+12);y+=18}
   if(y+20>H-60)newPage();
   rect(M,y,CW,20,{fill:peach,border:edge});txt('TOTAL AMOUNT (PHP)',X[5]-8,y+13.5,{bold:1,size:9.5,align:'right'});txt(poMoney(poTotal(p)),X[6]-5,y+13.5,{bold:1,size:10,align:'right'});y+=34;
   // notes, revision, signatures
   const para=(label,t)=>{const ls=wrap(t,CW-wd(label,1)-4);if(y+ls.length*12+10>H-60)newPage();txt(label,M,y,{bold:1});ls.forEach((x,i)=>txt(x,M+wd(label,1)+4,y+i*12));y+=ls.length*12+6};
-  if(p.notes)para('Notes:',p.notes);
-  if(p.rev)para(`Revision ${p.rev}:`,`${fmtDT(p.createdAt)}${p.revReason?'. '+p.revReason:''}. This replaces the earlier copy of ${p.base}.`);
+  if(p.notes)para('NOTES:',p.notes);
+  if(p.rev)para(`REVISION ${p.rev}:`,`${fmtDT(p.createdAt)}${p.revReason?'. '+p.revReason:''}. This replaces the earlier copy of ${p.base}.`);
   if(y+80>H-60)newPage();y+=40;
-  const sw=(CW-40)/3;[[poWho(p),'Prepared by'],[PO_OWNER.name,`Approved by (${PO_OWNER.title})`],['','Conforme: Supplier']].forEach(([n,l],i)=>{const x=M+i*(sw+20);
-    if(n)txt(n,x+sw/2,y-4,{bold:1,align:'center'});pg.drawLine({start:{x,y:H-y},end:{x:x+sw,y:H-y},thickness:.7,color:ink});txt(l,x+sw/2,y+11,{size:8,align:'center',color:grey});if(i===2)txt('Signature over printed name / date',x+sw/2,y+21,{size:7.5,align:'center',color:grey})});
+  const sw=(CW-40)/3;[[poWho(p),'PREPARED BY'],[PO_OWNER.name,`APPROVED BY (${PO_OWNER.title.toUpperCase()})`],['','CONFORME: SUPPLIER']].forEach(([n,l],i)=>{const x=M+i*(sw+20);
+    if(n)txt(n,x+sw/2,y-4,{bold:1,align:'center'});pg.drawLine({start:{x,y:H-y},end:{x:x+sw,y:H-y},thickness:.7,color:ink});txt(l,x+sw/2,y+11,{size:8,align:'center',color:grey});if(i===2)txt('SIGNATURE OVER PRINTED NAME / DATE',x+sw/2,y+21,{size:7.5,align:'center',color:grey})});
   // footer and time stamp on every page; a big mark on an old copy
   const printed=fmtDT(new Date().toISOString());
   pages.forEach((q,i)=>{pg=q;
     if(p.status==='Superseded')q.drawText('SUPERSEDED',{x:130,y:260,size:72,font:B,color:L.rgb(.8,.15,.15),opacity:.16,rotate:L.degrees(35)});
     pg.drawLine({start:{x:M,y:34},end:{x:W-M,y:34},thickness:.5,color:edge});
-    txt(`${poNo(p)} · Generated ${fmtDT(p.createdAt)}${p.editedAt?` · Edited ${fmtDT(p.editedAt)}`:''}`,M,H-24,{size:7.5,color:grey});
-    txt(`Printed ${printed} · Page ${i+1} of ${pages.length}`,W-M,H-24,{size:7.5,color:grey,align:'right'})});
+    txt(`${poNo(p)} · GENERATED ${fmtDT(p.createdAt)}${p.editedAt?` · EDITED ${fmtDT(p.editedAt)}`:''}`,M,H-24,{size:7.5,color:grey});
+    txt(`PRINTED ${printed} · PAGE ${i+1} OF ${pages.length}`,W-M,H-24,{size:7.5,color:grey,align:'right'})});
   return doc.save();
 }
 // the PO in Excel, in the GBMA export look (xlTemplate), with the company name on top
 function poSheet(X,wb,p,sheet){
   const s=poSup(p),items=(p.items||[]).filter(i=>i.item),next=p.supersededBy&&S.pos.find(x=>x.id===p.supersededBy);
   const COLS=['NO.','ITEM DESCRIPTION','QTY','UNIT','UNIT PRICE','AMOUNT'];
-  const top=[[PO_CO.name.toUpperCase()],[`${PO_CO.addr}  ·  Tel. No.: ${PO_CO.tel}  ·  Email: ${PO_CO.email}`],[]];
-  const info=xlInfo('PURCHASE ORDER',[['PO NO.:',poNo(p)],['PO DATE:',p.date?longD(p.date):''],['STATUS:',p.status==='Superseded'?`Superseded${next?' by '+poNo(next):''} (old copy)`:p.status==='Sent'?`Sent ${fmtDT(p.sentAt)}`:'Draft (not sent yet)'],
+  const top=[[PO_CO.name.toUpperCase()],[`${PO_CO.addr}  ·  TEL. NO.: ${PO_CO.tel}  ·  EMAIL: ${PO_CO.email}`],[]];
+  const info=xlInfo('PURCHASE ORDER',[['PO NO.:',poNo(p)],['PO DATE:',p.date?longD(p.date):''],['STATUS:',p.status==='Superseded'?`SUPERSEDED${next?' BY '+poNo(next):''} (OLD COPY)`:p.status==='Sent'?`SENT ${fmtDT(p.sentAt)}`:'DRAFT (NOT SENT YET)'],
     ['SUPPLIER:',s.name],['ADDRESS:',s.address],['CONTACT PERSON:',s.contact],['PHONE:',s.phone],['EMAIL:',s.email],['DELIVERY DATE:',p.deliveryDate?longD(p.deliveryDate):''],['PAYMENT TERMS:',p.terms],['DELIVER TO:',p.deliverTo],
     ['REQUISITION:',poReq(p)],['GENERATED:',fmtDT(p.createdAt)],['LAST EDITED:',p.editedAt?fmtDT(p.editedAt):''],['REVISION:',p.rev?`rev.${p.rev}${p.revReason?' – '+p.revReason:''}`:'']]);
   const body=items.map((i,n)=>[n+1,i.item,offNum(i.qty)||i.qty||'',i.unit||'',i.price===''||i.price==null?'':offNum(i.price),poAmt(i)]);
-  const after=[[],...(p.notes?[['NOTES:',p.notes]]:[]),[],[],['PREPARED BY','','APPROVED BY','','CONFORME (SUPPLIER)'],[poWho(p),'',PO_OWNER.name,'',''],['','',PO_OWNER.title,'','Signature over printed name / date']];
+  const after=[[],...(p.notes?[['NOTES:',p.notes]]:[]),[],[],['PREPARED BY','','APPROVED BY','','CONFORME: SUPPLIER'],[poWho(p),'',PO_OWNER.name,'',''],['','',PO_OWNER.title.toUpperCase(),'','SIGNATURE OVER PRINTED NAME / DATE']];
   const aoa=top.concat(info,[[`PURCHASE ORDER  ·  ${poNo(p)}`],COLS],body,[['TOTAL','','','','',poTotal(p)]],after);
   const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[22,46,10,12,16,18].map(w=>({wch:w}));
   const first=top.length+info.length+2,tot=first+body.length;
