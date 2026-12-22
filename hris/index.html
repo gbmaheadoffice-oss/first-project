@@ -1462,7 +1462,8 @@ function poList(){
 }
 VIEWS.pos=function(){
   const f=UI.po,{all,list}=poList(),n=s=>all.filter(p=>p.status===s).length;
-  let h=ph('Purchase Orders','Made automatically when the Owner approves a purchase requisition (here or in Jotform). Fill in the supplier and prices, then email it to the supplier. A change after it was sent makes a <b>revision</b> (for example PO-26-001 rev.1); the old PO is kept.');
+  let h=ph('Purchase Orders','Made automatically when the Owner approves a purchase requisition (here or in Jotform). Fill in the supplier and prices, then email it to the supplier. A change after it was sent makes a <b>revision</b> (for example PO-26-001 rev.1); the old PO is kept.',
+    S.pos.length?`<button class="btn ghost" data-act="po-xlsx-all">${ic('download')}Download Excel</button>`:'');
   h+=fbtnsHtml('po.tab','Show purchase orders',[['All',all.length,'clip',''],['Draft',n('Draft'),'edit','warn','Draft (not sent yet)'],['Sent',n('Sent'),'send','ok'],['Superseded',n('Superseded'),'copy','','Superseded (old copies)']],f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-po-q','po.q',f.q,'Search PO number, supplier, requestor, item')}</div>`;
   if(!list.length)return h+emptyBlock(all.length?'No purchase orders here':'No purchase orders yet',all.length?'Try another tab or search.':'One is made as soon as a purchase requisition is approved.')+'</section>';
@@ -1632,9 +1633,7 @@ async function poPdf(p){
   return doc.save();
 }
 // the PO in Excel, in the GBMA export look (xlTemplate), with the company name on top
-async function poXlsx(id){
-  const p=S.pos.find(x=>x.id===id);if(!p)return;const dl=await poDownloads();if(!dl)return;
-  let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
+function poSheet(X,wb,p,sheet){
   const s=poSup(p),items=(p.items||[]).filter(i=>i.item),next=p.supersededBy&&S.pos.find(x=>x.id===p.supersededBy);
   const COLS=['NO.','ITEM DESCRIPTION','QTY','UNIT','UNIT PRICE','AMOUNT'];
   const top=[[PO_CO.name.toUpperCase()],[`${PO_CO.addr}  ·  Tel. No.: ${PO_CO.tel}  ·  Email: ${PO_CO.email}`],[]];
@@ -1647,17 +1646,34 @@ async function poXlsx(id){
   const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[22,46,10,12,16,18].map(w=>({wch:w}));
   const first=top.length+info.length+2,tot=first+body.length;
   for(let r=first;r<=tot;r++)[4,5].forEach(c=>{const x=ws[X.utils.encode_cell({r,c})];if(x&&x.t==='n')x.z='#,##0.00'});
-  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Purchase Order');
+  X.utils.book_append_sheet(wb,ws,sheet);
   // after the template: company name centered on top, the signature part without table borders
   const st=(r,c,s)=>{const k=X.utils.encode_cell({r,c});if(!ws[k])ws[k]={t:'s',v:''};ws[k].s=s};
   st(0,0,{font:{name:'Calibri',bold:true,sz:16,color:{rgb:'002060'}},alignment:{horizontal:'center'}});st(1,0,{font:{name:'Calibri',sz:10},alignment:{horizontal:'center'}});
   ws['!merges']=(ws['!merges']||[]).concat([{s:{r:0,c:0},e:{r:0,c:5}},{s:{r:1,c:0},e:{r:1,c:5}}]);
   for(let r=tot+1;r<aoa.length;r++)for(let c=0;c<6;c++){const v=(aoa[r]||[])[c];st(r,c,{font:{name:'Calibri',sz:11,bold:r===aoa.length-2||/:$|^[A-Z ()]+$/.test(String(v||''))&&!!v},alignment:{vertical:'top',wrapText:c===1}})}
   if(p.notes)ws['!merges'].push({s:{r:tot+2,c:1},e:{r:tot+2,c:5}});
+}
+async function poXlsx(id){
+  const p=S.pos.find(x=>x.id===id);if(!p)return;const dl=await poDownloads();if(!dl)return;
+  let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
+  const wb=X.utils.book_new();poSheet(X,wb,p,poNo(p));
   wb.Props={Title:`Purchase Order ${poNo(p)}`,Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
   const name=poFile(p,'xlsx');
   try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Saved “${name}”.`)}
   catch(err){if(err&&err.code==='declined')toast('Download cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'})}
+}
+async function poXlsxAll(){
+  const{list}=poList();if(!list.length){toast('There are no purchase orders to download.',{kind:'bad'});return}
+  const dl=await poDownloads();if(!dl)return;
+  let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
+  const wb=X.utils.book_new(),used=new Set();
+  // oldest first, so the sheets read PO-26-001, PO-26-001 rev.1, PO-26-002, …
+  list.slice().reverse().forEach(p=>{let n=poNo(p).replace(/[\\/?*:\[\]]/g,'-').slice(0,31),k=2;while(used.has(n.toLowerCase()))n=`${poNo(p).slice(0,26)} (${k++})`;used.add(n.toLowerCase());poSheet(X,wb,p,n)});
+  wb.Props={Title:'Purchase Orders',Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
+  const name=`GBMA Purchase Orders ${UI.po.tab} ${today()}.xlsx`;
+  try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Exported ${list.length} purchase order${list.length===1?'':'s'} to ${name}, one sheet each.`)}
+  catch(err){if(err&&err.code==='declined')toast('Export cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'})}
 }
 // email the PO: Gmail opens with the message ready and the PDF is downloaded to attach; the PO is then marked Sent
 function poMail(id){
@@ -6275,7 +6291,7 @@ const ACT={
   'off-xlsx':(el,id,k)=>offXlsx(k),'stk-xlsx':()=>stkXlsx(),'stk-add':()=>stkAddForm(),'stk-cancel':(el,id)=>stkCancel(id),
   'view-trip':(el,id)=>viewOffice('trips',id),
   'view-purch':(el,id)=>viewOffice('purchases',id),
-  'po-view':(el,id)=>viewPO(id),'po-edit':(el,id)=>poForm(id),'po-revise':(el,id)=>poForm(id,true),'po-mail':(el,id)=>poMail(id),'po-make':(el,id)=>poMake(id),'po-pdf':(el,id)=>poPdfSave(id),'po-xlsx':(el,id)=>poXlsx(id),
+  'po-view':(el,id)=>viewPO(id),'po-edit':(el,id)=>poForm(id),'po-revise':(el,id)=>poForm(id,true),'po-mail':(el,id)=>poMail(id),'po-make':(el,id)=>poMake(id),'po-pdf':(el,id)=>poPdfSave(id),'po-xlsx':(el,id)=>poXlsx(id),'po-xlsx-all':()=>poXlsxAll(),
   'view-wdr':(el,id)=>viewOffice('withdrawals',id),
   'wd-release':(el,id)=>releaseWd(id),
   'view-ot':(el,id)=>viewOvertime(id),
