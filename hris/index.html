@@ -742,7 +742,7 @@ let ME={role:'',approver:'',access:null}; // the signed-in account's access (Set
 // (sites: null = all). Accounts made before per-part access (no access saved) keep full access, view-only
 // ones without Edit. The database stops view-only accounts from changing records; the rest is applied here.
 const PARTS={approvals:'Approvals',applicants:'Applicants',employees:'201 Files',leaves:'Leave Management',attendance:'Attendance',evaluations:'Evaluations & Regularization',comms:'Company Communications',da:'DA & Grievances',payroll:'Payroll',trips:'Trip Tickets',purchases:'Purchasing (Requisitions and Orders)',withdrawals:'Inventory (Withdrawals and Stock Room)'};
-const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',pos:'purchases',withdrawals:'withdrawals',stock:'withdrawals',settings:'admin'};
+const PART_OF={approvals:'approvals',applicants:'applicants',employees:'employees',leaves:'leaves',permits:'leaves',leavereport:'leaves',attendance:'attendance',attpolicy:'attendance',overtime:'attendance',otreport:'attendance',evaluations:'evaluations',memos:'da',grievances:'da',cmemos:'comms',timekeep:'payroll',payrun:'payroll',trips:'trips',purchases:'purchases',pos:'purchases',withdrawals:'withdrawals',stock:'withdrawals',settings:'admin',audit:'admin'};
 const COL_PART={employees:'employees',leaves:'leaves',permits:'leaves',attendance:'attendance',overtime:'attendance',memos:'comms',grievances:'da',applicants:'applicants',clientevals:'evaluations',evalinvites:'evaluations',config:'attendance',timekeep:'payroll',trips:'trips',purchases:'purchases',withdrawals:'withdrawals',stockins:'withdrawals',pos:'purchases'};
 const acc=p=>{
   if(ME.role==='admin')return{view:true,edit:true,sites:null};
@@ -964,7 +964,8 @@ const ROUTES={
   pos:{t:'Purchasing',nav:'Purchase Orders',icon:'clip'},
   withdrawals:{t:'Inventory',nav:'Withdrawals',icon:'box'},
   stock:{t:'Inventory',nav:'Stock Room',icon:'layers'},
-  settings:{t:'Settings',nav:'Settings',icon:'gear'}
+  settings:{t:'Settings',nav:'Settings',icon:'gear'},
+  audit:{t:'Audit Trail',nav:'Audit trail',icon:'clip'}
 };
 let route=(location.hash||'').slice(1);if(!ROUTES[route])route='dashboard';
 let groupOpen=true;
@@ -3876,6 +3877,112 @@ function grvView(id){
     onOpen:f=>{const b=f.querySelector('#gv-edit');if(b)b.onclick=()=>{MD.close();grvForm(id)};const o=f.querySelector('#gv-201');if(o)o.onclick=()=>{MD.close();openEmp(e.id,'history')}}});
 }
 
+/* ---------------- audit trail (admins only) ----------------
+   User, 2026-12-22: every action of every account, seen only by admins. The database writes the log (table hris_audit):
+   each add / change / delete of a record (with the fields that changed, from → to), plus sign-in, sign-out, downloads
+   and file uploads from this page and the Employee page, and account changes made in Settings. Nobody can change or
+   delete a line, admins included. Writes by the automatic syncs (Jotform, Google Forms, Stock Room sheet) show as System. */
+const AUD_COL={employees:'201 Files',applicants:'Applicants',leaves:'Leaves',permits:'Permits to Work',attendance:'Attendance',overtime:'Overtime',memos:'Memos',grievances:'Grievances',clientevals:'Client Evaluations',evalinvites:'Evaluation Invites',config:'Settings (HRIS)',timekeep:'Time Keep',trips:'Trip Tickets',purchases:'Purchase Requisitions',pos:'Purchase Orders',withdrawals:'Withdrawals',stockins:'Stock Room (added stock)',accounts:'User Accounts'};
+const AUD_ACT={create:['Added','ok'],update:['Changed','warn'],delete:['Deleted','bad'],sign_in:['Signed in',''],sign_out:['Signed out',''],open:['Opened (already signed in)',''],download:['Downloaded',''],file_upload:['Uploaded a file',''],file_delete:['Removed a file','bad'],password_change:['Changed own password',''],
+  account_create:['Made an account','ok'],account_update:['Changed account access','warn'],account_password:['Reset a password','warn'],account_off:['Turned off an account','bad'],account_on:['Turned on an account','ok']};
+const AUD_FILTERS=[['','All actions'],['create','Added'],['update','Changed'],['delete','Deleted'],['sign_in','Signed in'],['sign_out','Signed out'],['open','Opened'],['download','Downloaded'],['file_*','Files'],['account_*','Account changes (Settings)'],['password_change','Changed own password']];
+UI.aud={from:'',to:'',actor:'',action:'',col:'',q:''};
+let AUD={rows:[],key:null,busy:false,more:false,err:''};
+const audKey=()=>JSON.stringify(UI.aud);
+const audArgs=(f,before,limit)=>({from:f.from?new Date(f.from+'T00:00:00').toISOString():'',to:f.to?new Date(new Date(f.to+'T00:00:00').getTime()+864e5).toISOString():'',actor:f.actor,action:f.action,collection:f.col,q:f.q.trim(),before,limit});
+async function audLoad(more){
+  if(!USER||!USER.audit)return;
+  const key=audKey(),f=UI.aud,before=more&&AUD.rows.length?AUD.rows[AUD.rows.length-1].id:undefined;
+  AUD.busy=true;if(!more){AUD.key=key;AUD.err=''}
+  try{const got=await USER.audit(audArgs(f,before,100));if(AUD.key!==key)return;
+    AUD.rows=more?AUD.rows.concat(got):got;AUD.more=got.length===100;AUD.err=''}
+  catch(e){if(AUD.key===key)AUD.err=e.message||'Could not load the audit trail.'}
+  finally{if(AUD.key===key){AUD.busy=false;if(route==='audit')renderView()}}
+}
+const audWhen=s=>new Date(s).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+const audField=k=>({firstName:'First name',lastName:'Last name',empNo:'Employee no.',hris_access:'Access',emp_parts:'Employee page parts'})[k]||String(k).replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase());
+const audVal=v=>v==null||v===''?'(empty)':typeof v==='string'?v:typeof v==='number'||typeof v==='boolean'?String(v):Array.isArray(v)&&!v.length?'(none)':JSON.stringify(v);
+const audShort=(t,n=60)=>t.length>n?t.slice(0,n-1)+'…':t;
+const audWho=r=>r.source==='system'?'System (automatic sync)':r.actor_name||r.actor_email||'—';
+const audPart=r=>r.collection?AUD_COL[r.collection]||r.collection:r.action==='sign_in'||r.action==='sign_out'||r.action==='open'||r.action==='password_change'?r.label||'HRIS':r.action==='download'?(r.changes&&r.changes.page?(ROUTES[r.changes.page]||{}).nav||r.changes.page:''):'';
+function audWhat(r){
+  if(['sign_in','sign_out','open','password_change'].includes(r.action))return'';
+  if(r.action==='update'&&r.changes){const ks=Object.keys(r.changes);return ks.slice(0,3).map(k=>`${audField(k)}: ${audShort(audVal(r.changes[k].from),40)} → ${audShort(audVal(r.changes[k].to),40)}`).join(' · ')+(ks.length>3?` · and ${ks.length-3} more`:'')}
+  if(r.action==='account_update'&&r.changes)return Object.keys(r.changes).map(audField).join(', ');
+  if(r.action==='file_upload'&&r.changes&&r.changes.size)return`${Math.max(1,Math.round(r.changes.size/1024))} KB`;
+  return'';
+}
+const audRec=r=>['sign_in','sign_out','open','password_change'].includes(r.action)?'':r.label||r.doc_id||'';
+VIEWS.audit=function(){
+  if(ME.role!=='admin')return ph('Audit trail','Only an HRIS admin can see the audit trail.');
+  if(!USER||!USER.audit)return ph('Audit trail','The audit trail is kept in the online HRIS.');
+  if(AUD.key!==audKey())audLoad(false);
+  if(!USERS&&!USERS_ERR)loadUsers();
+  const f=UI.aud,acts=(USERS||[]).slice().sort((a,b)=>(a.name||a.email).localeCompare(b.name||b.email));
+  let h=ph('Audit trail','Every action of every account: records added, changed and deleted (with what changed), sign-ins, downloads, file uploads and account changes. Only admins see this page, and nobody can change or delete a line in it.',
+    `<button class="btn ghost" data-act="aud-xlsx">${ic('download')}Download Excel</button><button class="btn ghost" data-act="aud-reload">${ic('refresh')}Refresh</button>`);
+  h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px;flex-wrap:wrap;gap:8px">
+    ${searchBox('f-aud-q','aud.q',f.q,'Search name, record, email')}
+    <label class="sr" for="f-aud-actor">Account</label><select id="f-aud-actor" data-filter="aud.actor" style="max-width:260px"><option value="">All accounts</option><option value="system" ${f.actor==='system'?'selected':''}>System (automatic sync)</option>${acts.map(u=>`<option value="${u.id}" ${f.actor===u.id?'selected':''}>${esc(u.name||u.email)}</option>`).join('')}</select>
+    <label class="sr" for="f-aud-action">Action</label><select id="f-aud-action" data-filter="aud.action">${AUD_FILTERS.map(([v,l])=>`<option value="${v}" ${f.action===v?'selected':''}>${l}</option>`).join('')}</select>
+    <label class="sr" for="f-aud-col">Part</label><select id="f-aud-col" data-filter="aud.col"><option value="">All parts</option>${Object.entries(AUD_COL).map(([k,l])=>`<option value="${k}" ${f.col===k?'selected':''}>${l}</option>`).join('')}</select>
+    <label for="f-aud-from">From</label><input type="date" style="flex:0 1 165px;width:165px" id="f-aud-from" data-filter="aud.from" value="${f.from}"><label for="f-aud-to">To</label><input type="date" style="flex:0 1 165px;width:165px" id="f-aud-to" data-filter="aud.to" value="${f.to}">
+    ${Object.values(f).some(Boolean)?`<button class="btn sm ghost" data-act="aud-clear">${ic('x')}Clear filters</button>`:''}</div>`;
+  if(AUD.err)return h+`<div class="banner">${ic('alert')}<span class="grow">${esc(AUD.err)}</span><button class="btn sm ghost" data-act="aud-reload">Try again</button></div></section>`;
+  if(AUD.busy&&!AUD.rows.length)return h+'<div class="skel" style="height:240px"></div></section>';
+  if(!AUD.rows.length)return h+`<p class="help" style="padding:18px 4px">${Object.values(f).some(Boolean)?'Nothing matches these filters.':'Nothing logged yet. Actions from now on are listed here.'}</p></section>`;
+  h+=`<div class="tw" style="${AUD.busy?'opacity:.6':''}"><table class="tbl" style="min-width:980px"><thead><tr><th>Date &amp; time</th><th>Account</th><th>Action</th><th>Part</th><th>Record</th><th>What changed</th></tr></thead><tbody>
+    ${AUD.rows.map(r=>{const a=AUD_ACT[r.action]||[r.action,''];return`<tr class="click" data-act="aud-view" data-id="${r.id}">
+      <td class="num" style="white-space:nowrap">${audWhen(r.at)}</td>
+      <td><div class="nm">${esc(audWho(r))}</div>${r.actor_email&&r.source!=='system'?`<div class="sub">${esc(r.actor_email)}</div>`:''}</td>
+      <td><span class="chip ${a[1]}">${esc(a[0])}</span></td>
+      <td>${esc(audPart(r))}</td>
+      <td style="max-width:240px;overflow-wrap:anywhere">${esc(audShort(audRec(r),80))}</td>
+      <td style="max-width:380px;overflow-wrap:anywhere" class="sub">${esc(audWhat(r))}</td></tr>`}).join('')}</tbody></table></div>
+    <div style="display:flex;align-items:center;gap:10px;margin-top:10px"><span class="help" style="margin:0">Showing the latest ${AUD.rows.length} line${AUD.rows.length===1?'':'s'}${Object.values(f).some(Boolean)?' that match':''}. Click a line to see everything that changed.</span>
+    ${AUD.more?`<button class="btn sm ghost" data-act="aud-more" ${AUD.busy?'disabled':''}>Show older</button>`:''}</div></section>`;
+  return h;
+};
+function audView(id){
+  const r=AUD.rows.find(x=>String(x.id)===String(id));if(!r)return;
+  const a=AUD_ACT[r.action]||[r.action,''],kv=(l,v)=>v?`<tr><th style="width:150px">${l}</th><td style="overflow-wrap:anywhere">${v}</td></tr>`:'';
+  let det='';
+  const c=r.changes;
+  if(c&&(r.action==='update'||r.action==='account_update'||r.action==='account_create')&&!c.before){
+    det=`<h4 style="margin:16px 0 6px">What changed</h4><div class="tw" style="margin:0"><table class="tbl" style="min-width:560px"><thead><tr><th>Field</th><th>Before</th><th>After</th></tr></thead><tbody>
+      ${Object.keys(c).map(k=>`<tr><td class="nm">${esc(audField(k))}</td><td style="overflow-wrap:anywhere;max-width:280px">${esc(audVal(c[k]&&c[k].from))}</td><td style="overflow-wrap:anywhere;max-width:280px">${esc(audVal(c[k]&&c[k].to))}</td></tr>`).join('')}</tbody></table></div>`;
+  }else if(c&&c.before&&typeof c.before==='object'){
+    det=`<h4 style="margin:16px 0 6px">The record as it was before it was deleted</h4><div class="tw" style="margin:0"><table class="tbl" style="min-width:520px"><tbody>
+      ${Object.keys(c.before).filter(k=>k!=='updatedAt').map(k=>`<tr><td class="nm" style="width:180px">${esc(audField(k))}</td><td style="overflow-wrap:anywhere">${esc(audShort(audVal(c.before[k]),600))}</td></tr>`).join('')}</tbody></table></div>`;
+  }else if(c&&typeof c==='object'&&Object.keys(c).length){
+    det=`<h4 style="margin:16px 0 6px">Details</h4><table class="tbl"><tbody>${Object.keys(c).map(k=>`<tr><td class="nm" style="width:180px">${esc(audField(k))}</td><td style="overflow-wrap:anywhere">${esc(audVal(c[k]))}</td></tr>`).join('')}</tbody></table>`;
+  }
+  openModal({title:'Audit trail line',wide:true,foot:'<button type="button" class="btn" data-close>Close</button>',
+    body:`<table class="tbl"><tbody>${kv('Date &amp; time',esc(audWhen(r.at)))}${kv('Account',esc(audWho(r))+(r.actor_email&&r.source!=='system'?` <span class="sub" style="display:inline">· ${esc(r.actor_email)}</span>`:''))}
+      ${kv('Action',`<span class="chip ${a[1]}">${esc(a[0])}</span>`)}${kv('Part',esc(audPart(r)))}${kv('Record',esc(audRec(r)))}${kv('Record ID',r.doc_id?`<span class="num">${esc(r.doc_id)}</span>`:'')}
+      ${kv('Done from',esc(r.source==='system'?'Automatic sync (no account)':r.source==='settings'?'Settings → User access':r.source==='employee'?'Employee page':'HRIS'))}${kv('Line no.',`<span class="num">${r.id}</span>`)}</tbody></table>${det}`});
+}
+async function audXlsx(){
+  const dl=window.claude&&typeof window.claude.use==='function'?await window.claude.use('downloads').catch(()=>null):null;
+  if(!dl||!USER||!USER.audit){toast('Excel export is not available in this view.',{kind:'bad'});return}
+  let X;try{X=await loadXLSXW()}catch(err){toast('The Excel library could not load. Check your connection and try again.',{kind:'bad'});return}
+  toast('Preparing the Excel file…');
+  const f=UI.aud,rows=[];let before;
+  try{for(;;){const got=await USER.audit(audArgs(f,before,1000));rows.push(...got);if(got.length<1000||rows.length>=20000)break;before=got[got.length-1].id}}
+  catch(e){toast(e.message||'Could not load the audit trail.',{kind:'bad'});return}
+  if(!rows.length){toast('There is nothing to download.',{kind:'bad'});return}
+  const det=r=>r.action==='update'&&r.changes?Object.keys(r.changes).map(k=>`${audField(k)}: ${audShort(audVal(r.changes[k].from),200)} → ${audShort(audVal(r.changes[k].to),200)}`).join('\n'):audWhat(r);
+  const COLS=['DATE & TIME','ACCOUNT','EMAIL','ACTION','PART','RECORD','RECORD ID','WHAT CHANGED'];
+  const body=rows.map(r=>[audWhen(r.at),audWho(r),r.source==='system'?'':r.actor_email||'',(AUD_ACT[r.action]||[r.action])[0],audPart(r),audRec(r),r.doc_id||'',audShort(det(r),32000)]);
+  const actor=f.actor==='system'?'System (automatic sync)':f.actor?((USERS||[]).find(u=>u.id===f.actor)||{}).name||f.actor:'';
+  const aoa=xlInfo('AUDIT TRAIL',[['ACCOUNT:',actor],['ACTION:',f.action?(AUD_FILTERS.find(x=>x[0]===f.action)||[])[1]:''],['PART:',AUD_COL[f.col]||''],['FROM:',f.from?fmt(f.from):''],['TO:',f.to?fmt(f.to):''],['SEARCH:',f.q.trim()]]).concat([COLS],body);
+  const ws=X.utils.aoa_to_sheet(aoa);ws['!cols']=[24,26,30,24,24,34,30,80].map(w=>({wch:w}));
+  ws['!autofilter']={ref:X.utils.encode_range({s:{r:aoa.length-body.length-1,c:0},e:{r:aoa.length-1,c:COLS.length-1}})};
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,'Audit Trail');wb.Props={Title:'Audit Trail',Author:'Golden Bear Manpower Agency HRIS',CreatedDate:new Date()};
+  const name=`GBMA Audit Trail ${today()}.xlsx`;
+  try{await dl.save({filename:name,data:new Blob([X.write(wb,{bookType:'xlsx',type:'array'})])});toast(`Exported ${rows.length} line${rows.length===1?'':'s'} to ${name}.`)}
+  catch(err){if(err&&err.code==='declined')toast('Export cancelled.');else toast('The file could not be saved in this view.',{kind:'bad'})}
+}
 /* ---------------- settings: user access ---------------- */
 // Accounts are made here by an admin (no sign-up). The server function hris-admin does the work and checks that
 // the caller is an admin; the database rules stop view-only and turned-off accounts from changing records.
@@ -3897,7 +4004,7 @@ async function loadUsers(){
 VIEWS.settings=function(){
   if(ME.role!=='admin')return ph('Settings','Only an HRIS admin can manage user access.');
   if(!USERS&&!USERS_ERR){loadUsers();return ph('User access','Loading accounts…')+'<div class="skel" style="height:240px"></div>'}
-  let h=ph('User access','Create the accounts your staff use to sign in, and choose what each one can do. Nobody can sign up on their own.',`<button class="btn" data-act="user-add">${ic('plus')}Add user</button>`);
+  let h=ph('User access','Create the accounts your staff use to sign in, and choose what each one can do. Nobody can sign up on their own.',(USER&&USER.audit?`<button class="btn ghost" data-act="nav" data-id="audit">${ic('clip')}Audit trail</button>`:'')+`<button class="btn" data-act="user-add">${ic('plus')}Add user</button>`);
   if(USERS_ERR)return h+`<div class="banner">${ic('alert')}<span class="grow">${esc(USERS_ERR)}</span><button class="btn sm ghost" data-act="user-reload">Try again</button></div>`;
   const list=[...USERS].sort((a,b)=>(b.active-a.active)||(a.name||a.email).localeCompare(b.name||b.email));
   h+=`<section class="card"><div class="tw"><table class="tbl" style="min-width:860px"><thead><tr><th>Name</th><th>Access</th><th>Last sign-in</th><th>Status</th><th class="r">Actions</th></tr></thead><tbody>
@@ -6320,6 +6427,8 @@ const ACT={
   /* leave records cannot be deleted; decline a request instead */
   'clear-sample':clearSample,
   'me-settings':()=>{meMenu(false);go('settings')},
+  'me-audit':()=>{meMenu(false);go('audit')},
+  'aud-view':(el,id)=>audView(id),'aud-more':()=>audLoad(true),'aud-reload':()=>{AUD.err='';AUD.key=null;renderView()},'aud-clear':()=>{UI.aud={from:'',to:'',actor:'',action:'',col:'',q:''};renderView()},'aud-xlsx':()=>audXlsx(),
   'me-account':()=>{meMenu(false);myAccount()},
   'me-signout':()=>{meMenu(false);confirmBox('Sign out?',`You are signed in as <b>${esc(ME.email)}</b>.`,'Sign out',()=>USER.signOut())},
   'ep-default':()=>epDefaultForm(),'my-file':(el,id)=>myFile(id),'my-open':(el,id)=>myOpenFile(id),'my-memo':(el,id)=>myMemo(id),'my-tab':(el,id)=>{MYTAB=id;renderView()},'my-reload':()=>{MYD=null;MYERR='';renderView()},
@@ -6409,6 +6518,7 @@ function meMenu(open){
     MEM.innerHTML=`<div class="who"><b>${esc(ME.name||'Signed in')}</b><span>${esc(ME.email||'')}</span></div>
       ${USER&&USER.changePassword?`<button type="button" role="menuitem" data-act="me-account">${ic('key')}My account</button>`:''}
       ${ME.role==='admin'?`<button type="button" role="menuitem" data-act="me-settings">${ic('gear')}Settings</button>`:''}
+      ${ME.role==='admin'&&USER&&USER.audit?`<button type="button" role="menuitem" data-act="me-audit">${ic('clip')}Audit trail</button>`:''}
       ${USER&&USER.signOut?`<button type="button" role="menuitem" data-act="me-signout">${ic('arrow')}Sign out</button>`:''}`;
   }
   MEM.hidden=!open;MEB.setAttribute('aria-expanded',String(open));

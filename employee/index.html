@@ -158,6 +158,7 @@ function showLogin(note){
       if(!r||!r.email)return showLogin({kind:'bad',text:'Wrong Employee ID or password. Type the password exactly as HR gave it, with the same capital letters and dashes.'});
       const{error}=await sb.auth.signInWithPassword({email:r.email,password:pw});
       if(error)return showLogin({kind:'bad',text:/bann/i.test(error.message)?'Your account is turned off. Please contact GBMA HR.':/rate|many/i.test(error.message)?'Too many tries. Wait a few minutes and try again.':'Wrong Employee ID or password. Type the password exactly as HR gave it, with the same capital letters and dashes.'});
+      sb.rpc('hris_audit_note',{act:'sign_in',what:'Employee page'}).then(()=>{},()=>{});
       load();
     }catch(e){if(!e.handled)showLogin({kind:'bad',text:e.message})}
   };
@@ -178,7 +179,8 @@ function showSetPassword(note){
     try{await call({action:'password',password:f.p1.value});load()}catch(e){if(!e.handled)showSetPassword({kind:'bad',text:e.message})}
   };
 }
-async function signOut(){await sb.auth.signOut();showLogin({kind:'ok',text:'You are signed out.'})}
+/* sign-in and sign-out go in the HRIS audit trail (admins only) */
+async function signOut(){await Promise.race([sb.rpc('hris_audit_note',{act:'sign_out',what:'Employee page'}).then(()=>{},()=>{}),new Promise(r=>setTimeout(r,1500))]);await sb.auth.signOut();showLogin({kind:'ok',text:'You are signed out.'})}
 
 /* ---------- the employee's page ---------- */
 let D=null,tab='memos';

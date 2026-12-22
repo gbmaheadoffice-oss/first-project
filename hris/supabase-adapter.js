@@ -55,8 +55,9 @@ function showLogin(note){
   </form></div>`;
   const f=g.querySelector('form');f.email.focus();
   f.onsubmit=async ev=>{ev.preventDefault();const b=f.querySelector('[type=submit]');b.disabled=true;b.textContent='Signing in…';
-    const{error}=await sb.auth.signInWithPassword({email:f.email.value.trim(),password:f.password.value});
-    if(error){showLogin({kind:'bad',text:error.message==='Invalid login credentials'?'Wrong email or password.':/bann/i.test(error.message)?OFF_MSG:error.message});return}
+    JUST_IN=true;const{error}=await sb.auth.signInWithPassword({email:f.email.value.trim(),password:f.password.value});
+    if(error){JUST_IN=false;showLogin({kind:'bad',text:error.message==='Invalid login credentials'?'Wrong email or password.':/bann/i.test(error.message)?OFF_MSG:error.message});return}
+    note('sign_in','HRIS');
   };
   g.querySelector('#g-forgot').onclick=async()=>{const email=f.email.value.trim();
     if(!email){showLogin({kind:'bad',text:'Type your email first, then click “Forgot password?”.'});return}
@@ -89,6 +90,10 @@ function showSetPassword(user,isInvite,note){
   };
 }
 
+/* Audit trail (Settings → Audit trail, admins only): the page reports what the database cannot see by itself.
+   Record changes are logged by the database. A failed report never stops the work. */
+let JUST_IN=false;
+const note=(act,what,info)=>sb.rpc('hris_audit_note',{act,what:String(what||''),info:info||null}).then(()=>{},()=>{});
 let entering=false;
 async function enter(user){
   if(entering)return;entering=true;
@@ -106,11 +111,13 @@ async function enter(user){
   ME={id:user.id,name,email:user.email,role:['admin','staff','viewer','self'].includes(am.hris_role)?am.hris_role:'staff',approver:am.approver||'',access:am.hris_access||null,employeeId:am.employee_id||'',selfFile:am.self_file||[]};
   sb.from('hris_profiles').upsert({id:user.id,name,email:user.email,updated_at:new Date().toISOString()}).then(()=>{},()=>{});
   const g=document.getElementById('gate');if(g)g.remove();
+  /* opening the HRIS with a saved sign-in: once per browser tab */
+  try{if(!JUST_IN&&!sessionStorage.getItem('hris-audit-open')){note('open','HRIS')}sessionStorage.setItem('hris-audit-open','1')}catch(e){}
   readyResolve();
 }
 
 /* the HRIS profile menu (top right) has Sign out */
-async function signOut(){await sb.auth.signOut();location.replace(redirectTo())}
+async function signOut(){await Promise.race([note('sign_out','HRIS'),new Promise(r=>setTimeout(r,1500))]);try{sessionStorage.removeItem('hris-audit-open')}catch(e){}await sb.auth.signOut();location.replace(redirectTo())}
 
 let decided=false;
 sb.auth.onAuthStateChange((event,session)=>{
@@ -229,6 +236,7 @@ const user={
     if(bad)throw{message:/rate|many/i.test(bad.message||'')?'Too many tries. Wait a few minutes and try again.':'Your current password is not right.'};
     const{error}=await sb.auth.updateUser({password:next});
     if(error)throw{message:/different|same/i.test(error.message||'')?'Choose a password different from your current one.':error.message};
+    note('password_change','My account');
   },
   can:async what=>what==='data.write'?!['viewer','self'].includes(ME.role):what==='users.manage'?ME.role==='admin':true,
   /* Settings → User access: list, create, update, password, disable, enable (admins only, checked on the server) */
@@ -259,9 +267,10 @@ const assets={
     const id=crypto.randomUUID().replace(/-/g,'');
     const{error}=await sb.storage.from(BUCKET).upload(id,file,{contentType:type,upsert:false});
     if(error){const m=String(error.message||'');throw{code:/size|large/i.test(m)?'too_large':/mime|type/i.test(m)?'unsupported_type':/rate/i.test(m)?'rate_limited':'store_unavailable',message:m}}
+    note('file_upload',file.name||id,{file:id,type,size:file.size});
     return{id,contentType:type,sizeBytes:file.size};
   },
-  delete:async id=>{const{error}=await sb.storage.from(BUCKET).remove([id]);if(error)throw error}
+  delete:async id=>{const{error}=await sb.storage.from(BUCKET).remove([id]);if(error)throw error;note('file_delete',id,{file:id})}
 };
 
 /* The app links files as /_blob/<id>. Swap those for short-lived signed URLs from the private bucket. */
@@ -296,12 +305,22 @@ document.addEventListener('click',ev=>{
 /* ---------------- downloads ---------------- */
 const downloads={
   save:async({filename,data})=>{
+    note('download',filename||'download',{size:data&&data.size||null,page:(location.hash||'').slice(1)||'dashboard'});
     const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));
     const a=document.createElement('a');a.href=url;a.download=filename||'download';document.body.appendChild(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),10000);
   }
 };
 
+/* the Audit trail page reads the log (the database lets only admins read it) */
+user.audit=async({from,to,actor,action,collection,q,before,limit})=>{
+  let r=sb.from('hris_audit').select('*').order('id',{ascending:false}).limit(limit||100);
+  if(from)r=r.gte('at',from);if(to)r=r.lt('at',to);if(actor)r=r.eq(actor==='system'?'source':'actor',actor);
+  if(action)r=action.endsWith('*')?r.like('action',action.slice(0,-1)+'%'):r.eq('action',action);
+  if(collection)r=r.eq('collection',collection);if(before)r=r.lt('id',before);
+  if(q){const t=String(q).replace(/[%,()*\\]/g,' ').trim();if(t)r=r.or(`label.ilike.*${t}*,actor_name.ilike.*${t}*,actor_email.ilike.*${t}*,doc_id.ilike.*${t}*`)}
+  const{data,error}=await r;if(error)throw{message:error.message};return data;
+};
 const impl={db,user,assets,downloads};
 window.claude={use:async name=>{await ready;if(!impl[name])throw{code:'capability_disabled'};return impl[name]}};
 })();

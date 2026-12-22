@@ -303,7 +303,7 @@ Deno.serve(async (req) => {
         data.attachments = att;
       }
       const id = crypto.randomUUID();
-      const { error } = await sb.from("hris_docs").insert({ collection: kind, id, updated_at: at, data: { id, ...data, source: "hris", filedBy: u.id, status: "Pending", filedAt: at } });
+      const { error } = await sb.from("hris_docs").insert({ collection: kind, id, updated_at: at, updated_by: u.id, data: { id, ...data, source: "hris", filedBy: u.id, status: "Pending", filedAt: at } });
       if (error) throw error;
       return json({ ok: true, id });
     }
@@ -327,6 +327,8 @@ Deno.serve(async (req) => {
       if (p.length < 8) return json({ error: "Use at least 8 characters." }, 400);
       const { error } = await sb.auth.admin.updateUserById(u.id, { password: p, app_metadata: { ...u.app_metadata, must_change: false } });
       if (error) return json({ error: error.message }, 400);
+      await sb.from("hris_audit").insert({ actor: u.id, actor_email: u.email, actor_name: [s(e.firstName), s(e.lastName)].filter(Boolean).join(" ") || u.email,
+        action: "password_change", label: "Employee page", source: "employee" }).then(() => {}, () => {});
       return json({ ok: true });
     }
 
@@ -342,7 +344,7 @@ Deno.serve(async (req) => {
         nd.acks = { ...(m.acks ?? {}) };
         if (!nd.acks[empId]) nd.acks[empId] = at;
       }
-      const { error } = await sb.from("hris_docs").update({ data: nd, updated_at: at }).eq("collection", "memos").eq("id", m.id);
+      const { error } = await sb.from("hris_docs").update({ data: nd, updated_at: at, updated_by: u.id }).eq("collection", "memos").eq("id", m.id);
       if (error) throw error;
       return json({ ackAt: m.toType === "employee" ? nd.ackAt : nd.acks[empId] });
     }

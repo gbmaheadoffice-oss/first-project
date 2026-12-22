@@ -99,6 +99,18 @@ Deno.serve(async (req) => {
 
   const b = await req.json().catch(() => ({}));
   const action = s(b.action), id = s(b.id);
+  // Audit trail (admins only see it): every change made here, by whom; never the passwords themselves
+  const myName = s(fresh?.user?.user_metadata?.full_name) || s(me.user.email).split("@")[0];
+  // deno-lint-ignore no-explicit-any
+  const audit = (act: string, target: any, changes: unknown = null) => sb.from("hris_audit").insert({
+    actor: me.user.id, actor_email: me.user.email, actor_name: myName, action: act, collection: "accounts", doc_id: target?.id ?? null,
+    label: s(target?.user_metadata?.full_name) ? `${s(target.user_metadata.full_name)} (${s(target.email)})` : s(target?.email), changes, source: "settings",
+  }).then(() => {}, () => {});
+  // deno-lint-ignore no-explicit-any
+  const accOf = (u: any) => ({ role: role(u?.app_metadata), access: u?.app_metadata?.hris_access ?? null, approver: s(u?.app_metadata?.approver),
+    employeeId: s(u?.app_metadata?.employee_id), selfFile: u?.app_metadata?.self_file ?? [], name: s(u?.user_metadata?.full_name) });
+  const diff = (a: Record<string, unknown>, z: Record<string, unknown>) => Object.fromEntries(Object.keys({ ...a, ...z })
+    .filter((k) => JSON.stringify(a[k] ?? null) !== JSON.stringify(z[k] ?? null)).map((k) => [k, { from: a[k] ?? null, to: z[k] ?? null }]));
   try {
     if (action === "list") return json({ users: (await all()).filter((u) => !isEmp(u)).map(view) });
     if (action === "emppage_default") {
@@ -125,6 +137,7 @@ Deno.serve(async (req) => {
           app_metadata: { hris_role: "employee", employee_id: empId, must_change: true },
         });
         if (error) return json({ error: error.message }, 400);
+        await audit("account_create", data.user, { kind: "Employee page account", employee: empId });
         return json({ account: empView(data.user) });
       }
       if (!acct) return json({ error: "This employee has no account yet." }, 404);
@@ -132,17 +145,20 @@ Deno.serve(async (req) => {
         if (!goodPassword(password)) return json({ error: "The temporary password needs at least 8 characters." }, 400);
         const { data, error } = await sb.auth.admin.updateUserById(acct.id, { password, app_metadata: { ...acct.app_metadata, must_change: true } });
         if (error) throw error;
+        await audit("account_password", data.user, { kind: "Employee page account" });
         return json({ account: empView(data.user) });
       }
       if (action === "emp_parts") {
         const parts = b.parts === null ? null : cleanParts(b.parts);
         const { data, error } = await sb.auth.admin.updateUserById(acct.id, { app_metadata: { ...acct.app_metadata, emp_parts: parts } });
         if (error) throw error;
+        await audit("account_update", data.user, { emp_parts: { from: acct.app_metadata?.emp_parts ?? null, to: parts } });
         return json({ account: empView(data.user) });
       }
       if (action === "emp_disable" || action === "emp_enable") {
         const { data, error } = await sb.auth.admin.updateUserById(acct.id, { ban_duration: action === "emp_disable" ? OFF : "none" });
         if (error) throw error;
+        await audit(action === "emp_disable" ? "account_off" : "account_on", data.user, { kind: "Employee page account" });
         return json({ account: empView(data.user) });
       }
       return json({ error: "Unknown action." }, 400);
@@ -162,6 +178,7 @@ Deno.serve(async (req) => {
       });
       if (error) return json({ error: /already/i.test(error.message) ? "There is already an account with this email." : error.message }, 400);
       await sb.from("hris_profiles").upsert({ id: data.user.id, name, email, updated_at: new Date().toISOString() });
+      await audit("account_create", data.user, diff({}, accOf(data.user)));
       return json({ user: view(data.user) });
     }
 
@@ -184,6 +201,8 @@ Deno.serve(async (req) => {
       });
       if (error) throw error;
       if (name) await sb.from("hris_profiles").upsert({ id, name, email: u.email, updated_at: new Date().toISOString() });
+      const ch = diff(accOf(u), accOf(data.user));
+      if (Object.keys(ch).length) await audit("account_update", data.user, ch);
       return json({ user: view(data.user) });
     }
     if (action === "password") {
@@ -191,6 +210,7 @@ Deno.serve(async (req) => {
       if (!goodPassword(password)) return json({ error: "The new password needs at least 8 characters." }, 400);
       const { data, error } = await sb.auth.admin.updateUserById(id, { password });
       if (error) throw error;
+      await audit("account_password", data.user);
       return json({ user: view(data.user) });
     }
     if (action === "disable" || action === "enable") {
@@ -198,6 +218,7 @@ Deno.serve(async (req) => {
       if (action === "disable" && role(u.app_metadata) === "admin" && !(await admins())) return json({ error: "Keep at least one admin, or nobody can manage access." }, 400);
       const { data, error } = await sb.auth.admin.updateUserById(id, { ban_duration: action === "disable" ? OFF : "none" });
       if (error) throw error;
+      await audit(action === "disable" ? "account_off" : "account_on", data.user);
       return json({ user: view(data.user) });
     }
     return json({ error: "Unknown action." }, 400);
