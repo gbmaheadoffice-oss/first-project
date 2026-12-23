@@ -6155,7 +6155,9 @@ function renderDrawer(){
   const e=EMP[drawerEmp];if(!e){if(DR.open)DR.close();return}
   const sc=DR.querySelector('.dbody');const st=sc?sc.scrollTop:0;
   const ms=milestones(e);
-  const tabs=[['overview','Overview'],['evals','Evaluations'],['docs','201 Checklist'],['history','Leaves, Memos & Discipline']];
+  // the evaluation part of a 201 file is only for accounts with Evaluations access (user, 2026-12-23)
+  const seeEv=canView('evaluations');if(!seeEv&&drawerTab==='evals')drawerTab='overview';
+  const tabs=[['overview','Overview'],...(seeEv?[['evals','Evaluations']]:[]),['docs','201 Checklist'],['history','Leaves, Memos & Discipline']];
   const kv=(l,v)=>`<div><dt>${l}</dt><dd>${v?esc(v):'—'}</dd></div>`;
   let body='';
   if(drawerTab==='overview'){
@@ -6165,8 +6167,8 @@ function renderDrawer(){
     body=`${silCard(e)}<section class="sect"><h4>Employment</h4><dl class="kv">${kv('ID number',e.empNo)}${kv('Biometric ID no.',e.biometricId)}<div><dt>Status</dt><dd>${empStatusChip(e)}</dd></div>${kv('Employment status',e.employmentType)}
       <div style="grid-column:1/-1"><dt>Site (client company)</dt><dd>${esc(e.client||'Not set. Edit the 201 file to assign a client.')}</dd></div>${kv('Plant / branch / area',e.site)}${kv('Immediate supervisor (client)',[e.supervisorName,e.supervisorEmail].filter(Boolean).join(' · '))}${kv('Position',e.position)}${kv('Department / section',e.department)}${kv('Year employed',e.hireDate?e.hireDate.slice(0,4):'')}
       ${dk('Date hired',e.hireDate)}${dk('End of probationary contract',probEnd(e))}<div><dt>Date of regularization</dt><dd>${e.regularizedOn?fmt(e.regularizedOn):isProb(e)&&ms?`Due ${fmt(ms.reg.due)}`:'—'}</dd></div>
-      ${kv('1st month evaluation',evT('m1'))}${kv('Result / recommendation',evR('m1'))}${kv('3rd month evaluation',evT('m3'))}${kv('Result / recommendation',evR('m3'))}${kv('5th month evaluation',evT('m5'))}${kv('Result / recommendation',evR('m5'))}
-      ${kv('Recommendation',overallRec(e))}<div><dt>201 file</dt><dd>${docCount(e)>=docTotal(e)?'<span class="chip ok">With 201 file</span>':`<span class="chip warn">Without · ${docCount(e)} of ${docTotal(e)}</span>`}</dd></div>
+      ${seeEv?`${kv('1st month evaluation',evT('m1'))}${kv('Result / recommendation',evR('m1'))}${kv('3rd month evaluation',evT('m3'))}${kv('Result / recommendation',evR('m3'))}${kv('5th month evaluation',evT('m5'))}${kv('Result / recommendation',evR('m5'))}
+      ${kv('Recommendation',overallRec(e))}`:''}<div><dt>201 file</dt><dd>${docCount(e)>=docTotal(e)?'<span class="chip ok">With 201 file</span>':`<span class="chip warn">Without · ${docCount(e)} of ${docTotal(e)}</span>`}</dd></div>
       ${sepd?dk('Last working day',e.lastWorkingDay)+dk('Date separated',e.separationDate)+`<div style="grid-column:1/-1"><dt>Reason of separation</dt><dd>${esc(sepReason(e)||'—')}${e.separationDetails?' · '+esc(e.separationDetails):''}</dd></div>`:''}</dl></section>
     <section class="sect"><h4>Contracts, orientation and deployment</h4><dl class="kv">${kv('Probationary contract control no.',e.probContractNo)}${kv('Regularization contract control no.',e.regContractNo)}${dk('Company orientation date',e.companyOrientation)}${dk('Client orientation date',e.clientOrientation)}${kv('Client MR control no.',e.clientMrNo)}${kv('Endorsement no.',e.endorsementNo)}</dl>${e.employmentType==='Regular'&&e.regularizedOn?`<button class="btn sm ghost" data-act="reg-contract" data-id="${e.id}" style="margin-top:10px">${ic('download')}Regularization contract</button>`:''}</section>
     <section class="sect"><h4>Compensation</h4><dl class="kv">${kv('Daily salary',peso(e.dailySalary))}${kv('Monthly salary',peso(e.monthlySalary))}${kv('Other allowance',peso(e.allowance)+(e.allowanceNote?' · '+e.allowanceNote:''))}</dl></section>
