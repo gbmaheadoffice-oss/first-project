@@ -191,6 +191,11 @@ button.row:hover .nm{text-decoration:underline}
 .tbl tr:last-child td{border-bottom:0}
 .tbl tfoot .tk-total td{border-top:2px solid var(--ink);background:var(--surface-2)}
 .tbl tr.click{cursor:pointer}
+.pager{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-top:12px}
+.pager .pg-size{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted)}
+.pager .pg-size select{width:auto;padding:4px 8px;min-height:0}
+.pager .pg-btns{margin-left:auto;display:flex;align-items:center;gap:6px}
+.pager .pg-no{font-size:13.5px;color:var(--muted);padding:0 4px;white-space:nowrap}
 .tbl tr.click:hover td{background:var(--surface-2)}
 .tbl .nm{font-weight:700}
 .tbl .sub{color:var(--muted);font-size:13.5px}
@@ -1051,9 +1056,42 @@ function renderView(){
   const aid=ae&&ae.id&&v.contains(ae)?ae.id:null;let sel=null;
   if(aid){try{if(typeof ae.selectionStart==='number')sel=[ae.selectionStart,ae.selectionEnd]}catch(e){}}
   v.innerHTML=MODE==='loading'?loadingView():!canView(PART_OF[route])?ph(ROUTES[route].t,'Your account does not have access to this part of the HRIS. Ask your HRIS admin.'):scoped(route,()=>VIEWS[route]());
+  pageTables(v);
   if(aid){const el=document.getElementById(aid);if(el){el.focus({preventScroll:true});if(sel)try{el.setSelectionRange(sel[0],sel[1])}catch(e){}}}
   resolveNames();
 }
+/* ---- long lists in pages (user, 2026-12-23): the first 10 rows, then Next; 10, 25 or 50 per page ----
+   A list table marked data-pg shows one page of its rows; the rest are hidden, not removed, so search, filters, counts
+   and totals still cover the whole list. A different number of rows (new filter or search) starts again at page 1. */
+const PG_SIZES=[10,25,50];
+const PG={};
+const pgOf=k=>PG[k]||(PG[k]={size:10,page:0,total:-1});
+function pagerHtml(k,page,size,total){
+  const pages=Math.max(1,Math.ceil(total/size)),a=total?page*size+1:0,b=Math.min(total,(page+1)*size);
+  return`<div class="pager" data-pager="${k}"><span class="help" style="margin:0">Showing <b>${a}–${b}</b> of <b>${total}</b></span>
+    <label class="pg-size">Show <select data-pgsize="${k}" aria-label="Rows per page">${PG_SIZES.map(n=>`<option ${n===size?'selected':''}>${n}</option>`).join('')}</select> per page</label>
+    <span class="pg-btns"><button type="button" class="btn sm ghost" data-act="pg" data-id="${k}" data-k="first" ${page===0?'disabled':''} aria-label="First page">«</button><button type="button" class="btn sm ghost" data-act="pg" data-id="${k}" data-k="prev" ${page===0?'disabled':''}>‹ Previous</button>
+    <span class="pg-no">Page ${page+1} of ${pages}</span>
+    <button type="button" class="btn sm" data-act="pg" data-id="${k}" data-k="next" ${page+1>=pages?'disabled':''}>Next ›</button><button type="button" class="btn sm ghost" data-act="pg" data-id="${k}" data-k="last" ${page+1>=pages?'disabled':''} aria-label="Last page">»</button></span></div>`;
+}
+function pageTables(root){
+  root.querySelectorAll('table[data-pg]').forEach((t,i)=>{
+    const tb=t.tBodies[0];if(!tb)return;
+    const k=t.dataset.pg+(i?':'+i:''),rows=[...tb.rows],n=rows.length,st=pgOf(k);
+    if(st.total!==n){st.page=0;st.total=n}
+    const pages=Math.max(1,Math.ceil(n/st.size));if(st.page>=pages)st.page=pages-1;
+    const a=st.page*st.size;rows.forEach((r,j)=>{if(j<a||j>=a+st.size)r.style.display='none'});
+    if(n<=PG_SIZES[0])return;
+    (t.closest('.tw')||t).insertAdjacentHTML('afterend',pagerHtml(k,st.page,st.size,n));
+  });
+}
+function pgGo(k,how){
+  if(k==='audit'){const pages=Math.max(1,Math.ceil(AUD.total/AUD.per));AUD.page=how==='first'?0:how==='last'?pages-1:Math.min(pages-1,Math.max(0,AUD.page+(how==='next'?1:-1)))}
+  else{const st=pgOf(k),pages=Math.max(1,Math.ceil(st.total/st.size));st.page=how==='first'?0:how==='last'?pages-1:Math.min(pages-1,Math.max(0,st.page+(how==='next'?1:-1)))}
+  renderView();const p=document.querySelector(`[data-pager="${CSS.escape(k)}"]`),t=p&&p.previousElementSibling;if(t&&t.getBoundingClientRect().top<0)t.scrollIntoView({block:'start'});
+}
+document.addEventListener('change',ev=>{const k=ev.target.dataset&&ev.target.dataset.pgsize;if(!k)return;const n=+ev.target.value;
+  if(k==='audit'){AUD.per=n;AUD.page=0}else{const st=pgOf(k);st.size=n;st.page=0}renderView()});
 function refresh(){render(false);if($('#drawer').open)renderDrawer();}
 const loadingView=()=>`<div class="ph"><div><h2>${ROUTES[route].t}</h2><p>Loading records…</p></div></div><div class="tiles">${'<div class="skel"></div>'.repeat(6)}</div><div class="skel" style="height:300px"></div>`;
 async function resolveNames(){
@@ -1121,7 +1159,7 @@ VIEWS.approvals=function(){
       <button class="fbtn" data-act="fset" data-id="apr.step" data-k="all" aria-pressed="${f.step!=='mine'}">${ic('users')}<span>All waiting</span><b class="num">${all.length}</b></button>
       <button class="fbtn warn" data-act="fset" data-id="apr.step" data-k="mine" aria-pressed="${f.step==='mine'}">${ic('clock')}<span>Waiting for me</span><b class="num">${nMine}</b></button></div>`}</div>`;
   if(!list.length)h+=emptyBlock(fixedStep()?'Nothing waiting for your approval':'Nothing waiting for approval',byStep.length||!fixedStep()&&all.length?'Try another filter or search.':'New leave, Permit to Work and overtime requests appear here as soon as they are filed.');
-  else h+=`<div class="tw"><table class="tbl" style="min-width:1050px"><thead><tr><th>Request</th><th>Employee</th><th>Site Location</th><th>Details</th><th>Filed</th><th>Stage</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:1050px"><thead><tr><th>Request</th><th>Employee</th><th>Site Location</th><th>Details</th><th>Filed</th><th>Stage</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
     ${list.map(x=>{const r=x.r,i=APR_KINDS.find(k=>k[0]===x.kind)[1];return`<tr class="click" data-act="${x.open}" data-id="${r.id}" tabindex="0"><td style="white-space:nowrap"><span class="chip">${ic(i)}${esc(x.kind)}</span></td><td><div class="nm">${esc(reqName(r))}</div>${sampleChip(r)}${r.source==='jotform'?` <span class="chip info" title="Filed on Jotform">Jotform</span>`:''}${!OFF[x.col]&&!EMP[r.employeeId]?` <span class="chip warn" title="Link this request to the employee's 201 file">${ic('alert')}No 201 match</span>`:''}</td><td>${OFF[x.col]&&!EMP[r.employeeId]?'—':siteCell(r)}</td><td style="max-width:280px;overflow-wrap:anywhere">${x.what}</td><td class="num" style="white-space:nowrap">${fmtDT(r.filedAt)}</td><td>${ownerOnly(r)?`<span class="chip info">${ic('clock')}For Final Approval</span>`:hrStep(r)?`<span class="chip info">${ic('check')}${step1(r)} Approved · For Final Approval</span>`:`<span class="chip warn">${ic('clock')}For ${step1(r)} Approval</span>`}</td>
       <td><div class="acts" data-write ${!canDecide(x.col)?'hidden style="display:none"':''}><button class="btn sm ok" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Approved">${x.ok}</button><button class="btn sm bad-ghost" data-act="${x.act}" data-id="${r.id}" data-k="${x.col}:Declined">Decline</button></div></td></tr>`}).join('')}
   </tbody></table></div>`;
@@ -1244,7 +1282,7 @@ function offView(col){
       :wd?`<td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td style="max-width:300px;overflow-wrap:anywhere">${esc(wdItems(r).slice(0,4).join(', ')||'—')}${prItems(r).length>4?` <span class="sub">and ${prItems(r).length-4} more</span>`:''}</td><td class="r num">${(r.items||[]).length}</td>`
       :`<td class="num" style="white-space:nowrap">${fmt(r.date)}</td><td style="max-width:360px;overflow-wrap:anywhere">${esc(prItems(r).slice(0,3).join(', ')||'—')}${prItems(r).length>3?` <span class="sub">and ${prItems(r).length-3} more</span>`:''}</td><td class="r num">${(r.items||[]).length}</td><td class="r num"><b>${peso(r.total)}</b></td>`)+
     `<td>${statusChip(r.status)}${wd?hrChip(r)+relChip(r):''}${col==='purchases'&&poCur(r.id)?`<div><button type="button" class="po-chipbtn" data-act="po-view" data-id="${poCur(r.id).id}" title="Open the purchase order">${poChip(poCur(r.id))}${poCur(r.id).base?` <span class="sub" style="text-decoration:underline">${esc(poNo(poCur(r.id)))}</span>`:''}</button></div>`:''}</td><td><div class="acts" data-write>${offActs(col,r)}</div></td></tr>`;
-  h+=`<div class="tw"><table class="tbl" style="min-width:${wd?820:1050}px"><thead><tr>${trip?'<th>Driver</th><th>Departure</th><th>Vehicle</th><th>Destination</th><th>Purpose</th>':wd?'<th>Requestor</th><th>Date Filed</th><th>Items</th><th class="r">No. of Items</th>':'<th>Requestor</th><th>Date of Request</th><th>Items</th><th class="r">No. of Items</th><th class="r">Total Amount</th>'}<th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody>
+  h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:${wd?820:1050}px"><thead><tr>${trip?'<th>Driver</th><th>Departure</th><th>Vehicle</th><th>Destination</th><th>Purpose</th>':wd?'<th>Requestor</th><th>Date Filed</th><th>Items</th><th class="r">No. of Items</th>':'<th>Requestor</th><th>Date of Request</th><th>Items</th><th class="r">No. of Items</th><th class="r">Total Amount</th>'}<th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody>
     ${trip||wd?'':`<tfoot><tr class="tk-total"><td colspan="3"><b>TOTAL · ${list.length} requisition${list.length===1?'':'s'}</b></td><td></td><td class="r num"><b>${peso(list.reduce((t,r)=>t+(r.total||0),0))}</b></td><td colspan="2"></td></tr></tfoot>`}</table></div>`;
   return h+'</section>';
 }
@@ -1275,7 +1313,7 @@ VIEWS.stock=function(){
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-stk-q','stk.q',f.q,'Search item or unit')}</div>`;
   if(!list.length)return h+emptyBlock('No items here','Try another tab or search.')+'</section>';
   const chip=s=>s==='Out of stock'?'<span class="chip bad">Out of stock</span>':s==='Low'?'<span class="chip warn">Low</span>':'<span class="chip ok">In stock</span>';
-  h+=`<div class="tw"><table class="tbl" style="min-width:520px"><thead><tr><th>Item</th><th>Unit</th><th class="r">Left</th><th>Status</th></tr></thead><tbody>${list.map(x=>`<tr><td class="nm" style="overflow-wrap:anywhere">${esc(x.item)}</td><td>${esc(x.unit||'—')}</td><td class="r num"><b>${stkQty(x.now)}</b>${x.now!==x.left?`<div class="sub">${stkQty(x.left)} in the sheet, rest waiting to be deducted</div>`:''}</td><td>${chip(stkState(x.now))}</td></tr>`).join('')}</tbody></table></div>`;
+  h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:520px"><thead><tr><th>Item</th><th>Unit</th><th class="r">Left</th><th>Status</th></tr></thead><tbody>${list.map(x=>`<tr><td class="nm" style="overflow-wrap:anywhere">${esc(x.item)}</td><td>${esc(x.unit||'—')}</td><td class="r num"><b>${stkQty(x.now)}</b>${x.now!==x.left?`<div class="sub">${stkQty(x.left)} in the sheet, rest waiting to be deducted</div>`:''}</td><td>${chip(stkState(x.now))}</td></tr>`).join('')}</tbody></table></div>`;
   return h+`<p class="help" style="margin:10px 0 0">${list.length} of ${all.length} items. ${canEdit('withdrawals')?'To add stock received, click <b>Add stock</b> at the top of this page. ':''}To correct a count, use the Stock Room Inventory sheet.</p></section>`;
 };
 /* Add stock (user, 2026-12-19: the custodians add stock received). Saved as a stockins record (status Waiting); the sheet's
@@ -1491,7 +1529,7 @@ VIEWS.pos=function(){
   h+=fbtnsHtml('po.tab','Show purchase orders',[['All',all.length,'clip',''],['Draft',n('Draft'),'edit','warn','Draft (not sent yet)'],['Sent',n('Sent'),'send','ok'],['Superseded',n('Superseded'),'copy','','Superseded (old copies)']],f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-po-q','po.q',f.q,'Search PO number, supplier, requestor, item')}</div>`;
   if(!list.length)return h+emptyBlock(all.length?'No purchase orders here':'No purchase orders yet',all.length?'Try another tab or search.':'One is made as soon as a purchase requisition is approved.')+'</section>';
-  h+=`<div class="tw"><table class="tbl" style="min-width:980px"><thead><tr><th>PO No.</th><th>Supplier</th><th>Requested by</th><th>Items</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>${list.map(p=>`<tr class="click" data-act="po-view" data-id="${p.id}" tabindex="0">
+  h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:980px"><thead><tr><th>PO No.</th><th>Supplier</th><th>Requested by</th><th>Items</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>${list.map(p=>`<tr class="click" data-act="po-view" data-id="${p.id}" tabindex="0">
     <td style="white-space:nowrap"><b>${p.base?esc(poNo(p)):'<span class="sub">No number yet</span>'}</b><div class="sub">${p.rev?'Revised':'Made'} ${fmtDT(p.createdAt)}</div></td>
     <td style="max-width:220px;overflow-wrap:anywhere">${poSup(p).name?esc(poSup(p).name):'<span class="sub">Not filled in yet</span>'}</td>
     <td>${esc(poWho(p)||'—')}<div class="sub">${p.prDate?'Filed '+fmt(p.prDate):''}</div></td>
@@ -1827,7 +1865,7 @@ VIEWS.employees=function(){
     <label class="sr" for="f-emp-tag">Tag</label><select id="f-emp-tag" data-filter="emp.tag"><option value="">All employees</option><option value="solo" ${f.tag==='solo'?'selected':''}>Solo parents only (${S.employees.filter(e=>e.soloParent&&isActive(e)).length})</option><option value="pwd" ${f.tag==='pwd'?'selected':''}>PWD only (${S.employees.filter(e=>e.pwd&&isActive(e)).length})</option></select>
     <button type="button" class="fbtn warn" data-act="emp-inc" aria-pressed="${!!f.inc}">${ic('pclip')}<span>Incomplete 201 Files</span><b class="num">${S.employees.filter(incomplete201).length}</b></button>  </div>`;
   if(!list.length)h+=S.employees.length?emptyBlock('No matching employees','Try a different search or clear the filters.'):emptyBlock('No employee records yet','Add an employee to create their 201 file.',`<div data-write><button class="btn" data-act="add-emp">${ic('plus')}Add Employee</button></div>`);
-  else h+=`<div class="tw"><table class="tbl" style="min-width:920px"><thead><tr><th>ID Number</th><th>Name</th><th>Site (Client)</th><th>Type</th><th>Date Hired</th><th>201 Requirements</th><th>Status</th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:920px"><thead><tr><th>ID Number</th><th>Name</th><th>Site (Client)</th><th>Type</th><th>Date Hired</th><th>201 Requirements</th><th>Status</th></tr></thead><tbody>
     ${list.map(e=>{const n=docCount(e),fc=fileCount(e);return`<tr class="click" data-act="open-emp" data-id="${e.id}" tabindex="0"><td class="num">${esc(e.empNo)}</td><td><div class="nm">${esc(fullName(e))}${sampleChip(e)}${soloChip(e)}${pwdChip(e)}</div><div class="sub">${esc(e.position)}</div></td><td style="max-width:240px"><div>${esc(e.client||'—')}</div><div class="sub">${esc(e.department||'')}${e.site?' · '+esc(e.site):''}</div></td><td>${typeChip(e.employmentType)}</td><td class="num">${fmt(e.hireDate)}</td><td><div class="prog"><div class="t"><div class="f ${n>=docTotal(e)?'full':''}" style="width:${n/docTotal(e)*100}%"></div></div><span class="num sub">${n}/${docTotal(e)}</span></div><div class="sub" style="display:flex;gap:4px;align-items:center;margin-top:2px">${ic('pclip','i sm')}${fc} scanned file${fc===1?'':'s'}</div><div style="margin-top:4px">${bankChip(e)}</div></td><td>${empStatusChip(e)}${statusSub(e)?`<div class="sub" style="max-width:200px">${statusSub(e)}</div>`:''}</td></tr>`}).join('')}
   </tbody></table></div>`;
   return h+'</section>';
@@ -1861,7 +1899,7 @@ VIEWS.leaves=function(){
   h+=fbtnsHtml('leave','Show leave requests',STATUS_BTNS.map(([v,i,t])=>[v,cnt(v),i,t]),f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-leave-q','leave.q',f.q,'Search employee, leave type, site, reason')}</div>`;
   if(!list.length)h+=emptyBlock(f.tab==='Pending'?'No pending requests':'No leave records here',f.tab==='Pending'?'Leave requests filed by employees appear here for your approval.':'Try another tab or search.');
-  else h+=`<div class="tw"><table class="tbl" style="min-width:1080px"><thead><tr><th>Employee</th><th>Site Location</th><th>Leave</th><th>Dates</th><th class="r">Days</th><th>Attachment</th><th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:1080px"><thead><tr><th>Employee</th><th>Site Location</th><th>Leave</th><th>Dates</th><th class="r">Days</th><th>Attachment</th><th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
     ${list.map(l=>{const e=EMP[l.employeeId];return`<tr class="click" data-act="view-leave" data-id="${l.id}" tabindex="0"><td><button class="link" style="padding:0;color:var(--ink);text-align:left" data-act="open-emp" data-id="${l.employeeId}"><span class="nm">${esc(reqName(l))}</span></button>${sampleChip(l)}${reqChips(l)}<div class="sub">Filed ${fmtDT(l.filedAt)}</div></td><td>${siteCell(l)}</td><td style="max-width:240px"><div class="nm">${esc(l.type)}</div>${payChip(l)}<div class="sub" style="overflow-wrap:anywhere">${esc((l.reason||'').length>70?l.reason.slice(0,70)+'…':(l.reason||''))}</div></td><td class="num" style="white-space:nowrap">${fmtS(l.from)} – ${fmt(l.to)}</td><td class="r num">${l.days}${usesCredits(l)?(()=>{const sh=POOL_SHORT[creditPool(EMP[l.employeeId],l.type)];if(l.status==='Approved'&&l.creditDays!=null)return`<div class="sub">${sh} −${f2(l.creditDays)}${l.unpaidDays?` · ${l.unpaidDays} unpaid`:''}</div>`;if(l.status!=='Pending')return'';const s=leaveCredit(l);return`<div class="sub ${s&&s.eligible&&s.available>=l.days?'':'lowc'}">${s&&s.eligible?`${f2(s.available)} ${sh} left`:`No ${sh} yet`}</div>`})():''}</td><td>${attCell(l)}</td><td>${statusChip(l.status)}${l.decidedAt?`<div class="sub">by ${byName(l)} · ${fmtTs(l.decidedAt)}</div>`:''}${l.status==='Approved'?`<div style="margin-top:4px">${ptwChip(l)}</div>`:''}</td>
       <td><div class="acts" data-write>${l.status==='Pending'?`<button class="btn sm ok" data-act="decide" data-id="${l.id}" data-k="leaves:Approved">Approve</button><button class="btn sm bad-ghost" data-act="decide" data-id="${l.id}" data-k="leaves:Declined">Decline</button>`:''}</div></td></tr>`}).join('')}
   </tbody></table></div>`;
@@ -1893,7 +1931,7 @@ VIEWS.permits=function(){
   h+=fbtnsHtml('permit','Show permits',STATUS_BTNS.map(([v,i,t])=>[v,cnt(v),v==='All'?'hat':i,t,v==='Approved'?'Issued':v]),f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-permit-q','permit.q',f.q,'Search permit no., employee, leave, site')}</div>`;
   if(!list.length)h+=emptyBlock(f.tab==='Pending'?'No pending permits':'No permits here',f.tab==='Pending'?'Permit to Work requests from employees returning from leave appear here for approval.':'Try another tab or search.');
-  else h+=`<div class="tw"><table class="tbl" style="min-width:1100px"><thead><tr><th>Permit No.</th><th>Employee</th><th>Site Location</th><th>Leave</th><th>Return to Work</th><th>Attachment</th><th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:1100px"><thead><tr><th>Permit No.</th><th>Employee</th><th>Site Location</th><th>Leave</th><th>Return to Work</th><th>Attachment</th><th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
     ${list.map(p=>`<tr class="click" data-act="view-permit" data-id="${p.id}" tabindex="0"><td class="num nm" style="white-space:nowrap">${esc(p.no)}${sampleChip(p)}${reqChips(p)}</td><td><div class="nm">${esc(reqName(p))}</div><div class="sub">Filed ${fmtDT(p.filedAt)}</div></td><td>${siteCell(p)}</td><td style="max-width:230px"><div class="nm">${esc(p.leaveType||'—')}</div><div class="sub">${fmtS(p.leaveFrom)} – ${fmt(p.leaveTo)}</div></td><td class="num" style="white-space:nowrap"><b>${fmt(p.returnDate)}</b></td><td>${attCell(p)}${needsFit(p)?`<div class="sub lowc">No fit-to-work cert.</div>`:''}</td><td>${statusChip(p.status==='Approved'?'Issued':p.status)}${p.decidedAt?`<div class="sub">by ${byName(p)}</div>`:''}</td>
       <td><div class="acts" data-write>${p.status==='Pending'?`<button class="btn sm ok" data-act="decide" data-id="${p.id}" data-k="permits:Approved">Issue permit</button><button class="btn sm bad-ghost" data-act="decide" data-id="${p.id}" data-k="permits:Declined">Decline</button>`:''}</div></td></tr>`).join('')}
   </tbody></table></div>`;
@@ -1913,7 +1951,7 @@ VIEWS.overtime=function(){
   h+=fbtnsHtml('ot','Show overtime requests',STATUS_BTNS.map(([v,i,t])=>[v,cnt(v),v==='All'?'ot':i,t,v==='Pending'?'For Approvals':v]),f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-ot-q','ot.q',f.q,'Search employee, department, reason, site')}${hrs?`<span class="help" style="margin-left:auto">Approved in this list: <b class="num">${r4(hrs)}</b> hour${hrs===1?'':'s'}</span>`:''}</div>`;
   if(!list.length)h+=emptyBlock(f.tab==='Pending'?'No overtime requests for approval':'No overtime requests here',f.tab==='Pending'?'Overtime requests filed on Jotform appear here for approval.':'Try another tab or search.');
-  else h+=`<div class="tw"><table class="tbl" style="min-width:1000px"><thead><tr><th>Employee</th><th>Site Location</th><th>Date of Overtime</th><th class="r">Hours</th><th>Reason</th><th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:1000px"><thead><tr><th>Employee</th><th>Site Location</th><th>Date of Overtime</th><th class="r">Hours</th><th>Reason</th><th>Status</th><th class="r"><span class="sr">Actions</span></th></tr></thead><tbody>
     ${list.map(o=>`<tr class="click" data-act="view-ot" data-id="${o.id}" tabindex="0"><td><div class="nm">${esc(reqName(o))}${reqChips(o)}</div><div class="sub">${esc(o.department||'')}${o.department?' · ':''}Filed ${fmtDT(o.filedAt)}</div></td><td>${siteCell(o)}</td><td class="num" style="white-space:nowrap"><b>${fmt(o.date)}</b></td><td class="num r">${esc(String(o.hours??''))}</td><td style="max-width:260px"><div class="sub" style="color:var(--ink);overflow-wrap:anywhere">${esc((o.reason||'—').slice(0,140))}</div></td><td>${statusChip(o.status)}${o.decidedAt?`<div class="sub">by ${decider(o)}</div>`:''}${hrRemarks(o)?`<div class="sub" style="max-width:220px;overflow-wrap:anywhere" title="${esc(hrRemarks(o))}">HR: “${esc(hrRemarks(o).slice(0,80))}${hrRemarks(o).length>80?'…':''}”</div>`:''}</td>
       <td><div class="acts" data-write>${o.status==='Pending'?`<button class="btn sm ok" data-act="decide-ot" data-id="${o.id}" data-k="overtime:Approved">Approve</button><button class="btn sm bad-ghost" data-act="decide-ot" data-id="${o.id}" data-k="overtime:Declined">Decline</button>`:''}</div></td></tr>`).join('')}
   </tbody></table></div>`;
@@ -1997,7 +2035,7 @@ VIEWS.otreport=function(){
     </tbody><tfoot><tr><th>Grand total · ${dayRows.length} employee${dayRows.length===1?'':'s'}</th><th>${n} day${n===1?'':'s'}</th><th class="r num">${otDec(all)}</th><th></th></tr></tfoot></table></div>`}
   else if(!rows.length)h+=emptyBlock('No overtime here','No approved, pending or actual overtime in this period. Try another period, site or tab.');
   else{const tot=k=>rows.reduce((t,r)=>t+r.s[k],0);
-    h+=`<div class="tw" style="margin-top:6px"><table class="tbl" style="min-width:1320px"><thead><tr><th>Employee</th><th class="r">Approved Requests</th><th class="r">Approved OT</th><th class="r">Actual OT on Approved Days</th><th class="r">Payable OT</th><th class="r">Difference</th><th class="r">OT Without Approval</th><th class="r">Pending OT</th><th>Reason for Overtime</th><th>Remarks</th></tr></thead><tbody>
+    h+=`<div class="tw" style="margin-top:6px"><table class="tbl" data-pg="${route}" style="min-width:1320px"><thead><tr><th>Employee</th><th class="r">Approved Requests</th><th class="r">Approved OT</th><th class="r">Actual OT on Approved Days</th><th class="r">Payable OT</th><th class="r">Difference</th><th class="r">OT Without Approval</th><th class="r">Pending OT</th><th>Reason for Overtime</th><th>Remarks</th></tr></thead><tbody>
     ${rows.map(({e,s})=>{const dif=s.actAp-s.ap;return`<tr class="click" data-act="otrep-view" data-id="${e.id}" tabindex="0"><td><div class="nm">${esc(fullName(e))}</div><div class="sub">${esc(e.empNo)} · ${esc(e.client||'—')}</div></td>
       <td class="r num">${s.reqs}</td><td class="r num"><b>${otH(s.ap)}</b></td><td class="r num">${otH(s.actAp)}</td><td class="r num"><b>${otH(s.pay)}</b></td>
       <td class="r num ${dif<0?'att-warn':''}">${s.ap||s.actAp?(dif<0?'−':dif>0?'+':'')+otH(Math.abs(dif)).replace('—','0m'):'—'}</td>
@@ -3351,7 +3389,7 @@ VIEWS.leavereport=function(){
     <label class="sr" for="f-lrep-type">Leave type</label><select id="f-lrep-type" data-filter="lrep.type"><option value="">All leave types</option>${LEAVE_TYPES.map(t=>`<option ${t===f.type?'selected':''}>${t}</option>`).join('')}</select>
     ${searchBox('f-lrep-q','lrep.q',f.q,'Search employee, ID no., site, reason, permit no.')}</div>`;
   if(!rows.length)h+=emptyBlock('No leaves here','No approved leaves match this period and filter. Try another period or tab.');
-  else h+=`<div class="tw" style="margin-top:6px"><table class="tbl" style="min-width:1260px"><thead><tr><th>Employee</th><th>Site Location</th><th>Leave</th><th>Reason</th><th>Dates</th><th class="r">Days</th><th>Due Back</th><th>Permit to Work</th><th>Permit Filed</th></tr></thead><tbody>
+  else h+=`<div class="tw" style="margin-top:6px"><table class="tbl" data-pg="${route}" style="min-width:1260px"><thead><tr><th>Employee</th><th>Site Location</th><th>Leave</th><th>Reason</th><th>Dates</th><th class="r">Days</th><th>Due Back</th><th>Permit to Work</th><th>Permit Filed</th></tr></thead><tbody>
     ${rows.map(r=>{const{l,p}=r;const e=EMP[l.employeeId];return`<tr class="click" data-act="view-leave" data-id="${l.id}" tabindex="0"><td><span class="nm">${esc(reqName(l))}</span>${reqChips(l)}${e&&e.empNo?`<div class="sub">${esc(e.empNo)}</div>`:''}</td><td>${siteCell(l)}</td><td><div class="nm">${esc(l.type)}</div>${payChip(l)}</td><td style="min-width:200px;max-width:280px;overflow-wrap:anywhere">${l.reason?esc(l.reason):'<span class="sub">No reason given</span>'}</td><td class="num" style="white-space:nowrap">${fmtS(l.from)} – ${fmt(l.to)}</td><td class="r num">${l.days}</td><td class="num" style="white-space:nowrap">${fmt(r.back)}</td>
       <td>${lrepChip(r)}${p?`<div class="sub"><button type="button" class="link" data-act="view-permit" data-id="${p.id}" style="padding:0">${esc(p.no)}</button>${p.returnDate?` · return ${fmtS(p.returnDate)}`:''}</div>`:''}</td>
       <td class="num" style="white-space:nowrap">${p?`${fmtDT(p.filedAt)}${r.late?`<div class="sub lowc">Filed after due back</div>`:''}`:'<span class="sub">—</span>'}</td></tr>`}).join('')}
@@ -3523,7 +3561,7 @@ VIEWS.attendance=function(){
   <p class="help" style="margin:0 0 10px;color:var(--muted)">Showing <b>${fmt(a)} – ${fmt(b)}</b> · ${rangeDays(a,b).length} days${f.cut?' <b style="color:var(--warn)">(the longest range is 2 years, so the To date was moved)</b>':''}${periodPay(f.client,a,b)?` · Payday <b>${fmt(periodPay(f.client,a,b))}</b>`:''}${f.client?` · ${esc(f.client)} cut-off: ${cutoffLabel(f.client)}`:` · Default cut-off: ${cutoffLabel('')}`} · Late counted ${unitShort(lateUnitOf(f.client))} · Late after ${fmtTime(ATTSET.start)}${+ATTSET.grace?` + ${ATTSET.grace} min grace`:''} · Flagged at more than ${lateMax()} late${lateMax()===1?'':'s'} per cut-off · <a href="#attpolicy" data-act="nav" data-id="attpolicy">Cut-off settings</a></p>`;
   if(!docs)h+=`<div class="banner" style="margin-bottom:10px">${ic('info')}<span class="grow">No attendance records for <b>${fmt(a)} – ${fmt(b)}</b> yet. Import the timekeeping file, or click an employee to encode their time in and time out.</span><button class="btn sm" data-act="att-import" data-write>${ic('upload')}Import attendance</button></div>`;
   if(!list.length)h+=emptyBlock('No employees in this list',f.tab==='All'?'Try another cut-off period or site.':`No one matches “${f.tab}” for ${fmt(a)} – ${fmt(b)}.`);
-  else h+=`<div class="tw"><table class="tbl" style="min-width:1000px"><thead><tr><th>Employee</th><th class="r">Present</th><th class="r">Lates</th><th class="r">Undertime</th><th class="r">Half days</th><th class="r">Absences</th><th class="r">Leave</th><th>Remarks</th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:1000px"><thead><tr><th>Employee</th><th class="r">Present</th><th class="r">Lates</th><th class="r">Undertime</th><th class="r">Half days</th><th class="r">Absences</th><th class="r">Leave</th><th>Remarks</th></tr></thead><tbody>
     ${list.map(({e,s})=>`<tr class="click" data-act="att-edit" data-id="${e.id}" data-k="${a}|${b}" tabindex="0"><td><div class="nm">${esc(fullName(e))}</div><div class="sub">${esc(e.empNo)} · ${esc(e.client||'—')}</div></td>
       <td class="r num">${s.present}${s.restwork?`<div class="sub">+${s.restwork} rest day</div>`:''}</td>
       <td class="r num ${s.late>lateMax()?'att-bad':''}">${s.late}${s.lateMin?`<div class="sub">${hm(s.lateMin)}${s.lateUnit>1?` · counted ${hm(s.lateChg)}`:''}</div>`:''}</td>
@@ -3751,7 +3789,7 @@ VIEWS.evaluations=function(){
   h+=fbtnsHtml('ev.scope','Show',EV_SCOPES.map(sc=>[sc[0],inScope(sc).length,sc[2],sc[3],sc[1]]),scope[0]);
   h+=`<section class="card"><div class="toolbar" style="margin-bottom:12px">${searchBox('f-ev-q','ev.q',f.q,'Search employee')}</div>`;
   if(!list.length)h+=scope[0]==='prob'?emptyBlock('No probationary employees','Employees with the Probationary employment type appear here with their evaluation schedule.'):emptyBlock('No employees here','No employees match this filter. Try another button or search.');
-  else h+=`<div class="tw"><table class="tbl" style="min-width:980px"><thead><tr><th>Employee</th><th>Date Hired</th>${MS.map(m=>`<th>${m.label}</th>`).join('')}<th>Regularization</th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:980px"><thead><tr><th>Employee</th><th>Date Hired</th>${MS.map(m=>`<th>${m.label}</th>`).join('')}<th>Regularization</th></tr></thead><tbody>
     ${list.map(e=>{const m=milestones(e);return`<tr><td><button class="link" style="padding:0;color:var(--ink);text-align:left" data-act="open-emp" data-id="${e.id}" data-k="evals"><span class="nm">${esc(fullName(e))}</span></button>${sampleChip(e)}<div class="sub">${esc(e.position)}${e.client?' · '+esc(e.client):''}</div><button class="link" style="padding:0;font-size:13px" data-act="client-eval" data-id="${e.id}">${ic('send')}Client evaluation form</button>${isProb(e)&&!e.supervisorEmail?`<div class="sub" style="color:var(--warn)">No supervisor email, so links are not emailed</div>`:''}</td><td class="num">${fmt(e.hireDate)}</td>
       ${m.items.map(x=>`<td><div class="ms"><span class="d">${fmt(x.due)}</span>${stateChip(x.state,x.due)}${x.rec&&x.rec.date?(x.rec.final!=null?`<span class="sub"><b style="color:${x.rec.final<3?'var(--bad)':'var(--ink)'}">${x.rec.final.toFixed(2)}</b> ${scoreLabel(x.rec.final)}</span>${x.rec.recommendation==='For End of Contract'?`<span class="chip bad">${ic('alert')}For End of Contract</span>`:''}<span class="sub">Client ${Number(x.rec.client.avg).toFixed(2)} · HR ${Number(x.rec.hr.avg).toFixed(2)}</span>`:`<span class="sub">${x.rec.rating?`Rating ${esc(x.rec.rating)}/5`:'Done'}</span>`):`${(()=>{const r=x.state!=='stopped'&&clientResp(e,x.k);if(r)return`<span class="chip info" title="Answered on the Google Form by ${esc(r.email||'the client')}">${ic('check')}Client answered${r.avg!=null?' · '+Number(r.avg).toFixed(2):''}</span>`;const v=x.state!=='stopped'&&evalInvite(e,x.k);return v&&v.sentAt?`<span class="sub" title="Emailed to ${esc(v.to||'')}">${ic('send')}Link emailed ${fmtS(v.sentAt.slice(0,10))}${v.reminderAt?` · reminded ${fmtS(v.reminderAt.slice(0,10))}`:''}</span>`:''})()}<button class="btn sm ghost" data-write data-act="eval" data-id="${e.id}" data-k="${x.k}" ${x.state==='stopped'?`disabled title="Not needed: the ${x.stopBy.short} month evaluation is marked For End of Contract"`:''}>Record</button>${x.state==='stopped'?`<span class="sub">${x.stopBy.short} month: For End of Contract</span>`:''}`}</div></td>`).join('')}
       <td><div class="ms"><span class="d">${fmt(m.reg.on||m.reg.due)}</span>${m.reg.done?`<span class="chip ok">${ic('award')}Regular</span>`:stateChip(m.reg.state,m.reg.due)}${!m.reg.done&&isProb(e)?(notRecommended(e)?(()=>{const n=eopNotice(e);return!n?`<button class="btn sm bad" data-write data-act="eop-notice" data-id="${e.id}">End of probation notice</button>`:n.status==='Draft'?`<button class="link" style="padding:0" data-act="view-memo" data-id="${n.id}">Notice draft · review</button>`:`<span class="sub">${esc(n.no)} sent</span>`})():`<button class="btn sm" data-write data-act="regularize" data-id="${e.id}">Set as Regular</button>`):''}</div></td></tr>`}).join('')}
@@ -3785,7 +3823,7 @@ function memoPage(cat){
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox(`f-${C.ui}-q`,`${C.ui}.q`,f.q,'Search memo no., subject, recipient')}
     <label class="sr" for="f-${C.ui}-type">Type</label><select id="f-${C.ui}-type" data-filter="${C.ui}.type"><option value="">All types</option>${types.map(d=>`<option ${d===f.type?'selected':''}>${esc(d)}</option>`).join('')}</select></div>`;
   if(!list.length)h+=emptyBlock(`No ${hol?'holiday advisories':C.name.toLowerCase()+'s'} here`,{disc:'Disciplinary memos to employees appear here.',co:'Inter-office memos appear here.',hol:'Holiday advisories appear here, upcoming holidays first.'}[cat],`<div data-write>${newBtn}</div>`);
-  else h+=`<div class="tw"><table class="tbl"><thead><tr><th>Memo No.</th><th>Subject</th><th>Type</th>${hol?'<th>Holiday</th>':''}<th>To</th><th>Issued</th>${hol?'':'<th>Status</th>'}</tr></thead><tbody>${list.map(memoRow).join('')}</tbody></table></div>`;
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}"><thead><tr><th>Memo No.</th><th>Subject</th><th>Type</th>${hol?'<th>Holiday</th>':''}<th>To</th><th>Issued</th>${hol?'':'<th>Status</th>'}</tr></thead><tbody>${list.map(memoRow).join('')}</tbody></table></div>`;
   return h+'</section>';
 }
 function daPage(all){
@@ -3809,7 +3847,7 @@ function daPage(all){
     rows.sort((a,b)=>b.open-a.open||((b.latest.issuedOn||'')<(a.latest.issuedOn||'')?-1:1));
     h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-memo-q','memo.q',f.q,'Search employee, ID number, client')}</div>`;
     if(!rows.length)h+=emptyBlock('No cases yet','Employees with a Notice to Explain, conference, disciplinary memo or decision appear here.');
-    else h+=`<div class="tw"><table class="tbl" style="min-width:980px"><thead><tr><th>Employee</th><th class="r">Notice to Explain</th><th class="r">Disciplinary Action</th><th class="r">Conference</th><th class="r">Decision</th><th class="r">Open</th><th>Latest penalty</th><th>Latest memo</th></tr></thead><tbody>
+    else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:980px"><thead><tr><th>Employee</th><th class="r">Notice to Explain</th><th class="r">Disciplinary Action</th><th class="r">Conference</th><th class="r">Decision</th><th class="r">Open</th><th>Latest penalty</th><th>Latest memo</th></tr></thead><tbody>
       ${rows.map(r=>`<tr class="${r.e?'click':''}" ${r.e?`data-act="open-emp" data-id="${r.id}" data-k="history" tabindex="0"`:''}><td><div class="nm">${esc(r.name)}</div><div class="sub">${esc(r.e?r.e.empNo+' · '+(r.e.client||'—'):'')}</div></td>
         <td class="r num">${r.n('Notice to Explain')}</td><td class="r num">${r.n('Disciplinary Action')}</td><td class="r num">${r.n('Notice of Conference')}</td><td class="r num">${r.n('Notice of Decision')}</td>
         <td class="r num ${r.open?'att-warn':''}">${r.open}</td>
@@ -3824,7 +3862,7 @@ function daPage(all){
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-memo-q','memo.q',f.q,'Search memo no., subject, employee')}
     <label class="sr" for="f-memo-tab">Status</label><select id="f-memo-tab" data-filter="memo.tab">${ST.map(t=>`<option value="${t}" ${t===st?'selected':''}>${t==='All'?'All statuses':t} (${all.filter(m=>daPartOf(m)===part&&inTab(m,t)).length})</option>`).join('')}</select></div>`;
   if(!list.length)h+=emptyBlock(`No ${part.toLowerCase()} memos here`,'Issued memos of this kind appear here.',newBtn?`<div data-write>${newBtn}</div>`:'');
-  else h+=`<div class="tw"><table class="tbl"><thead><tr><th>Memo No.</th><th>Subject</th><th>Type</th><th>To</th><th>Issued</th><th>Status</th></tr></thead><tbody>${list.map(memoRow).join('')}</tbody></table></div>`;
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}"><thead><tr><th>Memo No.</th><th>Subject</th><th>Type</th><th>To</th><th>Issued</th><th>Status</th></tr></thead><tbody>${list.map(memoRow).join('')}</tbody></table></div>`;
   return h+'</section>';
 }
 VIEWS.memos=()=>memoPage('disc');
@@ -3850,7 +3888,7 @@ VIEWS.grievances=function(){
   h+=fbtnsHtml('grv.tab','Show grievances',tabs.map(t=>[t,S.grievances.filter(g=>inT(g,t)).length,...LOOK[t]]),f.tab);
   h+=`<section class="card"><div class="toolbar" style="margin:0 0 6px">${searchBox('f-grv-q','grv.q',f.q,'Search grievance no., employee, details')}</div>`;
   if(!list.length)h+=emptyBlock('No grievances here','Grievances filed by employees appear here.',`<div data-write><button class="btn" data-act="grv-new">${ic('plus')}New Grievance</button></div>`);
-  else h+=`<div class="tw"><table class="tbl" style="min-width:900px"><thead><tr><th>Grievance No.</th><th>Employee</th><th>About</th><th>Filed</th><th>Hearing</th><th>Status</th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:900px"><thead><tr><th>Grievance No.</th><th>Employee</th><th>About</th><th>Filed</th><th>Hearing</th><th>Status</th></tr></thead><tbody>
     ${list.map(g=>`<tr class="click" data-act="grv-view" data-id="${g.id}" tabindex="0"><td class="num nm" style="white-space:nowrap">${esc(g.no||'')}</td>
       <td><div class="nm">${esc(grvName(g))}</div><div class="sub">${esc(EMP[g.employeeId]?EMP[g.employeeId].empNo+' · '+(EMP[g.employeeId].client||'—'):'Not in the 201 files')}</div></td>
       <td style="max-width:320px"><div>${esc(g.category||'')}</div>${g.against?`<div class="sub">Against: ${esc(g.against)}</div>`:''}</td>
@@ -3911,16 +3949,15 @@ const AUD_ACT={create:['Added','ok'],update:['Changed','warn'],delete:['Deleted'
   account_create:['Made an account','ok'],account_update:['Changed account access','warn'],account_password:['Reset a password','warn'],account_off:['Turned off an account','bad'],account_on:['Turned on an account','ok']};
 const AUD_FILTERS=[['','All actions'],['create','Added'],['update','Changed'],['delete','Deleted'],['sign_in','Signed in'],['sign_out','Signed out'],['open','Opened'],['download','Downloaded'],['file_*','Files'],['account_*','Account changes (Settings)'],['password_change','Changed own password']];
 UI.aud={from:'',to:'',actor:'',action:'',col:'',q:''};
-// 10 lines per page with Previous / Next (user, 2026-12-22: no long lists to scroll)
-const AUD_PER=10;
-let AUD={rows:[],key:null,fkey:null,page:0,total:0,busy:false,err:''};
-const audKey=()=>JSON.stringify(UI.aud)+'|'+AUD.page;
+// 10, 25 or 50 lines per page with Previous / Next (user, 2026-12-22/23: no long lists to scroll); pagerHtml is shared with the other lists
+let AUD={rows:[],key:null,fkey:null,page:0,per:10,total:0,busy:false,err:''};
+const audKey=()=>JSON.stringify(UI.aud)+'|'+AUD.page+'|'+AUD.per;
 const audArgs=(f,before,limit)=>({from:f.from?new Date(f.from+'T00:00:00').toISOString():'',to:f.to?new Date(new Date(f.to+'T00:00:00').getTime()+864e5).toISOString():'',actor:f.actor,action:f.action,collection:f.col,q:f.q.trim(),before,limit});
 async function audLoad(){
   if(!USER||!USER.audit)return;
   const key=audKey(),f=UI.aud;
   AUD.busy=true;AUD.key=key;AUD.err='';
-  try{const got=await USER.audit({...audArgs(f,undefined,AUD_PER),offset:AUD.page*AUD_PER,count:true});if(AUD.key!==key)return;
+  try{const got=await USER.audit({...audArgs(f,undefined,AUD.per),offset:AUD.page*AUD.per,count:true});if(AUD.key!==key)return;
     AUD.rows=got;AUD.total=got.total||0;AUD.err=''}
   catch(e){if(AUD.key===key)AUD.err=e.message||'Could not load the audit trail.'}
   finally{if(AUD.key===key){AUD.busy=false;if(route==='audit')renderView()}}
@@ -3970,11 +4007,7 @@ VIEWS.audit=function(){
   return h;
 };
 function audPager(){
-  const pages=Math.max(1,Math.ceil(AUD.total/AUD_PER)),p=AUD.page,a=p*AUD_PER+1,b=Math.min(AUD.total,a+AUD.rows.length-1);
-  return`<div class="pager" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px">
-    <span class="help" style="margin:0">Showing <b>${a}–${b}</b> of <b>${AUD.total}</b>${Object.values(UI.aud).some(Boolean)?' that match':''} · Page ${p+1} of ${pages}. Click a line to see everything that changed.</span>
-    <span style="margin-left:auto;display:flex;gap:6px"><button class="btn sm ghost" data-act="aud-page" data-k="first" ${p===0||AUD.busy?'disabled':''}>« First</button><button class="btn sm ghost" data-act="aud-page" data-k="-1" ${p===0||AUD.busy?'disabled':''}>‹ Previous</button>
-    <button class="btn sm" data-act="aud-page" data-k="1" ${p+1>=pages||AUD.busy?'disabled':''}>Next ›</button></span></div>`;
+  return pagerHtml('audit',AUD.page,AUD.per,AUD.total)+`<p class="help" style="margin:6px 0 0">Click a line to see everything that changed.</p>`;
 }
 function audView(id){
   const r=AUD.rows.find(x=>String(x.id)===String(id));if(!r)return;
@@ -6322,7 +6355,7 @@ VIEWS.applicants=function(){
     ${searchBox('f-app-q','app.q',f.q,'Search name, position, mobile, email, address')}
     <label class="sr" for="f-app-pos">Position applied for</label><select id="f-app-pos" data-filter="app.pos" style="flex:1 1 220px;max-width:320px"><option value="">All positions</option>${poss.map(p=>`<option ${p===f.pos?'selected':''}>${esc(p)}</option>`).join('')}</select></div>`;
   if(!list.length)h+=S.applicants.length?emptyBlock('No matching applicants','Try another tab, search or position.'):emptyBlock('No applicants yet','Job applications from Jotform will appear here.');
-  else h+=`<div class="tw"><table class="tbl" style="min-width:980px"><thead><tr><th>Date Applied</th><th>Name</th><th>Position</th><th>Contact</th><th>Address</th><th>Status</th></tr></thead><tbody>
+  else h+=`<div class="tw"><table class="tbl" data-pg="${route}" style="min-width:980px"><thead><tr><th>Date Applied</th><th>Name</th><th>Position</th><th>Contact</th><th>Address</th><th>Status</th></tr></thead><tbody>
     ${list.slice(0,APP_MAX).map(a=>{const x=a.form||{};const bl=appBl(a);return`<tr class="click" data-act="view-app" data-id="${esc(a.id)}" tabindex="0"><td class="num" style="white-space:nowrap">${fmt(appDate(a))}</td>
       <td><div class="nm">${esc(appName(a))}</div><div class="sub">${[x.age&&x.age+' yrs',x.gender,x.civilStatus].filter(Boolean).map(esc).join(' · ')}</div>${bl?`<span class="chip blk" style="margin-top:4px">${ic('alert')}Blocklisted match</span>`:''}</td>
       <td style="max-width:220px"><div>${esc(x.position||'—')}</div>${x.desiredSalary?`<div class="sub">Expects ₱${esc(amt(x.desiredSalary))}</div>`:''}</td>
@@ -6526,7 +6559,8 @@ const ACT={
   'clear-sample':clearSample,
   'me-settings':()=>{meMenu(false);go('settings')},
   'me-audit':()=>{meMenu(false);go('audit')},
-  'aud-view':(el,id)=>audView(id),'aud-page':(el,id,k)=>{const pages=Math.max(1,Math.ceil(AUD.total/AUD_PER));AUD.page=k==='first'?0:Math.min(pages-1,Math.max(0,AUD.page+(+k)));renderView();const v=$('#view');if(v)v.scrollIntoView({block:'start'})},'aud-reload':()=>{AUD.err='';AUD.key=null;renderView()},'aud-clear':()=>{UI.aud={from:'',to:'',actor:'',action:'',col:'',q:''};renderView()},'aud-xlsx':()=>audXlsx(),
+  pg:(el,id,k)=>pgGo(id,k),
+  'aud-view':(el,id)=>audView(id),'aud-reload':()=>{AUD.err='';AUD.key=null;renderView()},'aud-clear':()=>{UI.aud={from:'',to:'',actor:'',action:'',col:'',q:''};renderView()},'aud-xlsx':()=>audXlsx(),
   'me-account':()=>{meMenu(false);myAccount()},
   'me-signout':()=>{meMenu(false);confirmBox('Sign out?',`You are signed in as <b>${esc(ME.email)}</b>.`,'Sign out',()=>USER.signOut())},
   'ep-default':()=>epDefaultForm(),'my-file':(el,id)=>myFile(id),'my-open':(el,id)=>myOpenFile(id),'my-memo':(el,id)=>myMemo(id),'my-tab':(el,id)=>{MYTAB=id;renderView()},'my-reload':()=>{MYD=null;MYERR='';renderView()},
